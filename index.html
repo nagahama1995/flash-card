@@ -208,12 +208,17 @@
             </div>
 
             <!-- 生成中ステータス表示 -->
-            <div id="generation-status" class="hidden mt-3 flex items-center gap-2.5 text-xs sm:text-sm text-amber-300 bg-amber-500/10 border border-amber-500/20 rounded-xl px-3.5 py-2.5">
-                <svg class="w-4 h-4 animate-spin shrink-0" fill="none" viewBox="0 0 24 24">
-                    <circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle>
-                    <path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"></path>
-                </svg>
-                <span id="generation-status-text">AIがIT用語の解説を生成中...</span>
+            <div id="generation-status" class="hidden mt-3 flex items-center justify-between gap-2.5 text-xs sm:text-sm text-amber-300 bg-amber-500/10 border border-amber-500/20 rounded-xl px-3.5 py-2.5">
+                <div class="flex items-center gap-2.5 min-w-0 flex-1">
+                    <svg class="w-4 h-4 animate-spin shrink-0" fill="none" viewBox="0 0 24 24">
+                        <circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle>
+                        <path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"></path>
+                    </svg>
+                    <span id="generation-status-text" class="truncate">AIがIT用語の解説を生成中...</span>
+                </div>
+                <button type="button" id="cancel-gen-btn" class="px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 text-xs font-semibold border border-slate-700 shrink-0 transition">
+                    中止
+                </button>
             </div>
         </section>
 
@@ -603,7 +608,7 @@
                 <!-- 診断情報（エラー発生時のみ詳細表示） -->
                 <div class="text-[11px] text-slate-500 space-y-1.5 px-1">
                     <div class="flex items-center justify-between">
-                        <span>IT Listen & Learn v2.3</span>
+                        <span>IT Listen & Learn v2.4</span>
                         <span id="diag-error-summary">エラーなし</span>
                     </div>
                     <pre id="diag-error-log" class="hidden bg-slate-950 border border-rose-500/30 rounded-lg p-2.5 text-[10px] text-rose-300 overflow-x-auto whitespace-pre-wrap"></pre>
@@ -642,7 +647,7 @@
 
     <script>
         /**
-         * IT Listen & Learn v2.3 - 通勤聞き流し特化型IT全般単語帳
+         * IT Listen & Learn v2.4 - 通勤聞き流し特化型IT全般単語帳
          * - 既存データ互換のためlocalStorage / IndexedDBキーを維持
          * - Gemini API によるIT全般（開発・インフラ・ネットワーク・DB・クラウド・セキュリティ等）の簡潔解説＋略語フルスペル＋英語語源の自動生成
          * - iPhone / ホーム画面PWAでも確実に動作する「録音 → 16kHz WAV変換 → Gemini直接音声解析」入力
@@ -654,6 +659,8 @@
         // 既存ユーザーのデータ・APIキー・音声キャッシュを引き継ぐためキー名は維持
         const STORAGE_KEY_TERMS = "aws_listen_learn_terms_v1";
         const STORAGE_KEY_SETTINGS = "aws_listen_learn_settings_v1";
+        const STORAGE_KEY_PENDING = "aws_listen_learn_pending_v1";
+        const BATCH_CHUNK_SIZE = 10;
         const AUDIO_DB_NAME = "AwsListenLearnAudioDB";
         const AUDIO_STORE_NAME = "wavCache";
         const SILENT_WAV_DATA_URI = "data:audio/wav;base64,UklGRigAAABXQVZFZm10IBIAAAABAAEARKwAAIhYAQACABAAAABkYXRhAgAAAAEA";
@@ -795,6 +802,9 @@
         let wakeLockSentinel = null;
         let activeUtteranceRef = null;
         let appInitialized = false;
+        let isGeneratingTerms = false;
+        let cancelGenerationFlag = false;
+        let activeGenAbortController = null;
 
         const els = {
             networkDot: document.getElementById("network-dot"),
@@ -816,6 +826,7 @@
             voiceStopBtn: document.getElementById("voice-stop-btn"),
             genStatus: document.getElementById("generation-status"),
             genStatusText: document.getElementById("generation-status-text"),
+            cancelGenBtn: document.getElementById("cancel-gen-btn"),
 
             eqIndicator: document.getElementById("eq-indicator"),
             playerStateLabel: document.getElementById("player-state-label"),
@@ -1095,11 +1106,33 @@
             wakeLockSentinel = null;
         }
 
-        async function fetchWithBackoff(url, options, maxRetries = 3) {
+        async function fetchWithBackoff(url, options = {}, maxRetries = 3, timeoutMs = 45000) {
             let lastError = null;
+            const externalSignal = options.signal || null;
+
             for (let attempt = 0; attempt <= maxRetries; attempt++) {
+                if (externalSignal && externalSignal.aborted) {
+                    const abortErr = new Error("処理が中止されました");
+                    abortErr.name = "AbortError";
+                    throw abortErr;
+                }
+
+                const controller = new AbortController();
+                let timedOut = false;
+                const onExternalAbort = () => controller.abort();
+                if (externalSignal) {
+                    externalSignal.addEventListener("abort", onExternalAbort, { once: true });
+                }
+                const timeoutId = setTimeout(() => {
+                    timedOut = true;
+                    controller.abort();
+                }, timeoutMs);
+
                 try {
-                    const res = await fetch(url, options);
+                    const res = await fetch(url, { ...options, signal: controller.signal });
+                    clearTimeout(timeoutId);
+                    if (externalSignal) externalSignal.removeEventListener("abort", onExternalAbort);
+
                     if (res.ok) {
                         return await res.json();
                     }
@@ -1111,7 +1144,15 @@
                         throw err;
                     }
                 } catch (err) {
-                    lastError = err;
+                    clearTimeout(timeoutId);
+                    if (externalSignal) externalSignal.removeEventListener("abort", onExternalAbort);
+
+                    if (externalSignal && externalSignal.aborted) {
+                        const abortErr = new Error("処理が中止されました");
+                        abortErr.name = "AbortError";
+                        throw abortErr;
+                    }
+                    lastError = timedOut ? new Error("通信がタイムアウトしました") : err;
                     if (err && err.status && err.status >= 400 && err.status < 500 && err.status !== 429) {
                         throw err;
                     }
@@ -1124,7 +1165,7 @@
             throw lastError || new Error("通信エラーが発生しました");
         }
 
-        async function callGeminiGenerateContent(payload, maxRetries = 2) {
+        async function callGeminiGenerateContent(payload, maxRetries = 2, signal = null, timeoutMs = 45000) {
             const key = getActiveApiKey();
             const models = ["gemini-2.5-flash", "gemini-3-flash-preview"];
             let lastErr = null;
@@ -1134,11 +1175,12 @@
                     return await fetchWithBackoff(url, {
                         method: "POST",
                         headers: { "Content-Type": "application/json" },
-                        body: JSON.stringify(payload)
-                    }, maxRetries);
+                        body: JSON.stringify(payload),
+                        signal
+                    }, maxRetries, timeoutMs);
                 } catch (err) {
                     lastErr = err;
-                    if (err && (err.status === 401 || err.status === 403)) {
+                    if (err && (err.name === "AbortError" || err.status === 401 || err.status === 403)) {
                         throw err;
                     }
                 }
@@ -1303,6 +1345,35 @@
             }
         }
 
+        function loadPendingTerms() {
+            try {
+                const raw = localStorage.getItem(STORAGE_KEY_PENDING);
+                if (!raw) return [];
+                const parsed = JSON.parse(raw);
+                return Array.isArray(parsed) ? parsed.map(s => String(s).trim()).filter(Boolean) : [];
+            } catch (e) {
+                return [];
+            }
+        }
+
+        function savePendingTerms(list) {
+            try {
+                if (!list || list.length === 0) {
+                    localStorage.removeItem(STORAGE_KEY_PENDING);
+                } else {
+                    localStorage.setItem(STORAGE_KEY_PENDING, JSON.stringify(list));
+                }
+            } catch (e) {
+                recordDiagError("savePendingTerms", e);
+            }
+        }
+
+        function clearPendingTerms() {
+            try {
+                localStorage.removeItem(STORAGE_KEY_PENDING);
+            } catch (e) {}
+        }
+
         // ==========================================
         // フィルタリング＆再生キュー管理
         // ==========================================
@@ -1358,14 +1429,14 @@
         // Gemini API: IT全般用語の自動解説生成＆音声抽出
         // ==========================================
 
-        async function generateTermExplanation(rawTerm) {
+        function buildExplanationSystemPrompt() {
             const detailGuides = {
                 short: "50〜80文字程度で超簡潔に、一言で本質が分かる解説にしてください。",
                 medium: "100〜140文字程度で、役割と具体的な使いどころを1つ交えた分かりやすい解説にしてください。",
                 exam: "130〜180文字程度で、実務や資格試験で問われやすい特徴・メリットや類似技術との違いを簡潔に含めてください。"
             };
 
-            const systemPrompt = `あなたはIT・ソフトウェア開発・Web技術・クラウド・インフラ・ネットワーク・セキュリティ全般に精通した優秀なエンジニア講師です。
+            return `あなたはIT・ソフトウェア開発・Web技術・クラウド・インフラ・ネットワーク・セキュリティ全般に精通した優秀なエンジニア講師です。
 ユーザーが通勤中に「耳で聞いて理解する（聞き流し学習）」ための簡潔な解説と、記憶に定着しやすい英語の語源・正式名称を作成してください。
 ルール：
 - 話し言葉に近い自然で明瞭な日本語（「〜する仕組みです。」「〜に使われます。」などのです・ます調）。
@@ -1373,58 +1444,97 @@
 - 略語（API, DNS, ORM, CI/CD, SQL, JWT, CORS, EC2, VPCなど）の場合は、fullNameに必ず略さない正式英語表記を入れること。
 - 英語由来のIT用語（コンテナ、トランザクション、プロキシ、エッジロケーション等）も含め、etymologyに「英単語ごとの本来の意味や直訳からITでの役割がイメージできる補足（60〜100文字程度）」を必ず入れること。
 - ${detailGuides[settings.detailLevel] || detailGuides.medium}`;
+        }
 
-            const userPrompt = `次のIT・技術関連の用語について解説と英語の補足を作成してください: 「${rawTerm}」`;
+        const TERM_ITEM_SCHEMA = {
+            type: "OBJECT",
+            properties: {
+                term: {
+                    type: "STRING",
+                    description: "正式または一般的なIT用語表記（例: Docker、REST API、DNS、Amazon EC2）"
+                },
+                fullName: {
+                    type: "STRING",
+                    description: "略語の略さない正式英語表記、または原語の英語表記（例: Domain Name System、Representational State Transfer）"
+                },
+                etymology: {
+                    type: "STRING",
+                    description: "英単語の意味・語源から理解を助ける簡潔な補足。音声読み上げしても自然な日本語"
+                },
+                reading: {
+                    type: "STRING",
+                    description: "日本語TTSが自然に発音できるカタカナ等の読み方（例: レスト エーピーアイ、ディーエヌエス）"
+                },
+                category: {
+                    type: "STRING",
+                    description: "カテゴリ（フロントエンド、バックエンド、クラウド・AWS、コンテナ・インフラ、ネットワーク、データベース、セキュリティ、アーキテクチャ・設計、DevOps・開発ツール、AI・データ、IT基礎・その他のいずれか）"
+                },
+                keyPoint: {
+                    type: "STRING",
+                    description: "画面表示用の25文字以内の短いキャッチコピー"
+                },
+                summary: {
+                    type: "STRING",
+                    description: "聞き流し用の簡潔な解説文（記号・改行なし）"
+                }
+            },
+            required: ["term", "fullName", "etymology", "reading", "category", "keyPoint", "summary"],
+            propertyOrdering: ["term", "fullName", "etymology", "reading", "category", "keyPoint", "summary"]
+        };
 
+        async function generateTermExplanation(rawTerm, signal = null) {
             const payload = {
-                contents: [{ parts: [{ text: userPrompt }] }],
-                systemInstruction: { parts: [{ text: systemPrompt }] },
+                contents: [{ parts: [{ text: `次のIT・技術関連の用語について解説と英語の補足を作成してください: 「${rawTerm}」` }] }],
+                systemInstruction: { parts: [{ text: buildExplanationSystemPrompt() }] },
                 generationConfig: {
                     responseMimeType: "application/json",
-                    responseSchema: {
-                        type: "OBJECT",
-                        properties: {
-                            term: {
-                                type: "STRING",
-                                description: "正式または一般的なIT用語表記（例: Docker、REST API、DNS、Amazon EC2）"
-                            },
-                            fullName: {
-                                type: "STRING",
-                                description: "略語の略さない正式英語表記、または原語の英語表記（例: Domain Name System、Representational State Transfer）"
-                            },
-                            etymology: {
-                                type: "STRING",
-                                description: "英単語の意味・語源から理解を助ける簡潔な補足。音声読み上げしても自然な日本語"
-                            },
-                            reading: {
-                                type: "STRING",
-                                description: "日本語TTSが自然に発音できるカタカナ等の読み方（例: レスト エーピーアイ、ディーエヌエス）"
-                            },
-                            category: {
-                                type: "STRING",
-                                description: "カテゴリ（フロントエンド、バックエンド、クラウド・AWS、コンテナ・インフラ、ネットワーク、データベース、セキュリティ、アーキテクチャ・設計、DevOps・開発ツール、AI・データ、IT基礎・その他のいずれか）"
-                            },
-                            keyPoint: {
-                                type: "STRING",
-                                description: "画面表示用の25文字以内の短いキャッチコピー"
-                            },
-                            summary: {
-                                type: "STRING",
-                                description: "聞き流し用の簡潔な解説文（記号・改行なし）"
-                            }
-                        },
-                        required: ["term", "fullName", "etymology", "reading", "category", "keyPoint", "summary"],
-                        propertyOrdering: ["term", "fullName", "etymology", "reading", "category", "keyPoint", "summary"]
-                    }
+                    responseSchema: TERM_ITEM_SCHEMA
                 }
             };
 
-            const result = await callGeminiGenerateContent(payload, 2);
+            const result = await callGeminiGenerateContent(payload, 2, signal, 35000);
             const text = result?.candidates?.[0]?.content?.parts?.[0]?.text;
             if (!text) {
                 throw new Error("解説の生成結果が空でした");
             }
             return JSON.parse(text);
+        }
+
+        /**
+         * 複数のIT用語を1回のAPI通信でまとめて高速生成
+         */
+        async function generateTermsBatchExplanation(rawTerms, signal = null) {
+            const numberedList = rawTerms.map((w, idx) => `${idx + 1}. ${w}`).join("\n");
+            const userPrompt = `次の${rawTerms.length}個のIT・技術関連の用語すべてについて、順番どおり漏れなく解説と英語の補足を作成し、items配列で返してください。\n${numberedList}`;
+
+            const payload = {
+                contents: [{ parts: [{ text: userPrompt }] }],
+                systemInstruction: { parts: [{ text: buildExplanationSystemPrompt() }] },
+                generationConfig: {
+                    responseMimeType: "application/json",
+                    responseSchema: {
+                        type: "OBJECT",
+                        properties: {
+                            items: {
+                                type: "ARRAY",
+                                items: TERM_ITEM_SCHEMA
+                            }
+                        },
+                        required: ["items"]
+                    }
+                }
+            };
+
+            const result = await callGeminiGenerateContent(payload, 2, signal, 60000);
+            const text = result?.candidates?.[0]?.content?.parts?.[0]?.text;
+            if (!text) {
+                throw new Error("一括解説の生成結果が空でした");
+            }
+            const parsed = JSON.parse(text);
+            if (!parsed || !Array.isArray(parsed.items) || parsed.items.length === 0) {
+                throw new Error("一括解説の形式が不正でした");
+            }
+            return parsed.items;
         }
 
         async function extractTermsFromVoiceText(spokenText) {
@@ -2804,59 +2914,201 @@
             await processAndSaveTerms(inputs);
         }
 
-        async function processAndSaveTerms(inputs) {
+        function createTermObject(generated, fallbackWord) {
+            return {
+                id: `term-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+                term: (generated && generated.term) || fallbackWord,
+                fullName: (generated && generated.fullName) || "",
+                etymology: (generated && generated.etymology) || "",
+                reading: (generated && generated.reading) || fallbackWord,
+                category: (generated && generated.category) || "IT基礎・その他",
+                keyPoint: (generated && generated.keyPoint) || "",
+                summary: (generated && generated.summary) || "",
+                mastered: false,
+                createdAt: Date.now()
+            };
+        }
+
+        function cancelTermGeneration() {
+            cancelGenerationFlag = true;
+            clearPendingTerms();
+            if (activeGenAbortController) {
+                try { activeGenAbortController.abort(); } catch (e) {}
+                activeGenAbortController = null;
+            }
+            showToast("登録処理を中止しました", "info");
+        }
+
+        async function processAndSaveTerms(inputs, isResume = false) {
+            // 重複を除いたキューを作成し、既存の未処理キューがあれば統合
+            const seen = new Set();
+            const mergedQueue = [];
+            const baseList = isResume ? inputs : [...loadPendingTerms(), ...inputs];
+            for (const raw of baseList) {
+                const w = String(raw || "").trim();
+                if (!w) continue;
+                const key = w.toLowerCase();
+                if (!seen.has(key)) {
+                    seen.add(key);
+                    mergedQueue.push(w);
+                }
+            }
+            if (mergedQueue.length === 0) return;
+
+            if (isGeneratingTerms) {
+                savePendingTerms(mergedQueue);
+                showToast("現在の登録完了後に続けて処理します", "info");
+                return;
+            }
+
+            isGeneratingTerms = true;
+            cancelGenerationFlag = false;
+            savePendingTerms(mergedQueue);
+
             els.addTermBtn.disabled = true;
             els.termInput.disabled = true;
             els.voiceInputBtn.disabled = true;
             els.genStatus.classList.remove("hidden");
 
+            const totalPlanned = mergedQueue.length;
+            let remaining = [...mergedQueue];
             let successCount = 0;
-            for (let i = 0; i < inputs.length; i++) {
-                const word = inputs[i];
-                els.genStatusText.textContent = inputs.length > 1
-                    ? `AIが解説を作成中 (${i + 1}/${inputs.length}): 「${word}」...`
-                    : `AIが「${word}」の解説を作成中...`;
+            let interruptedByNetworkOrBg = false;
+            let keyErrorOccurred = false;
+
+            while (remaining.length > 0 && !cancelGenerationFlag) {
+                const chunk = remaining.slice(0, BATCH_CHUNK_SIZE);
+                const doneSoFar = totalPlanned - remaining.length;
+
+                if (chunk.length === 1) {
+                    els.genStatusText.textContent = isResume
+                        ? `未完了の登録を再開中: 「${chunk[0]}」...`
+                        : `AIが「${chunk[0]}」の解説を作成中...`;
+                } else {
+                    const rangeEnd = doneSoFar + chunk.length;
+                    els.genStatusText.textContent = totalPlanned > BATCH_CHUNK_SIZE
+                        ? `AIが${chunk.length}件まとめて生成中 (${doneSoFar + 1}〜${rangeEnd}/${totalPlanned}件)...`
+                        : `AIが${chunk.length}件の解説を1回の通信でまとめて生成中...`;
+                }
+
+                activeGenAbortController = new AbortController();
+                const signal = activeGenAbortController.signal;
 
                 try {
-                    const generated = await generateTermExplanation(word);
-                    const newItem = {
-                        id: `term-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
-                        term: generated.term || word,
-                        fullName: generated.fullName || "",
-                        etymology: generated.etymology || "",
-                        reading: generated.reading || word,
-                        category: generated.category || "IT基礎・その他",
-                        keyPoint: generated.keyPoint || "",
-                        summary: generated.summary || "",
-                        mastered: false,
-                        createdAt: Date.now()
-                    };
-                    terms.unshift(newItem);
+                    let generatedItems = [];
+                    if (chunk.length === 1) {
+                        const single = await generateTermExplanation(chunk[0], signal);
+                        generatedItems = [single];
+                    } else {
+                        generatedItems = await generateTermsBatchExplanation(chunk, signal);
+                    }
+
+                    // 元の順番が上に来るよう逆順でunshift
+                    for (let i = generatedItems.length - 1; i >= 0; i--) {
+                        const itemData = generatedItems[i];
+                        const fallbackWord = chunk[i] || chunk[0];
+                        terms.unshift(createTermObject(itemData, fallbackWord));
+                    }
+                    successCount += generatedItems.length;
                     saveTerms();
                     renderCategoryTabs();
                     renderTermsList();
                     updateOfflineCacheUI();
-                    successCount++;
+
+                    remaining = remaining.slice(chunk.length);
+                    savePendingTerms(remaining);
                 } catch (err) {
-                    recordDiagError(`generate(${word})`, err);
+                    if (cancelGenerationFlag || (err && err.name === "AbortError")) {
+                        break;
+                    }
+                    recordDiagError(`batchGenerate(${chunk.length})`, err);
                     const isKeyErr = !getActiveApiKey() || (err && /400|401|403/.test(String(err.message || "")));
-                    showToast(
-                        isKeyErr
-                            ? `「${word}」の作成に失敗（設定のGemini APIキーを確認してください）`
-                            : `「${word}」の解説生成に失敗しました`,
-                        "error"
-                    );
+                    if (isKeyErr) {
+                        keyErrorOccurred = true;
+                        clearPendingTerms();
+                        remaining = [];
+                        showToast("登録に失敗しました（設定のGemini APIキーを確認してください）", "error");
+                        break;
+                    }
+
+                    // オフラインまたはバックグラウンド切替による通信切断時は未処理キューを残して中断
+                    if (!navigator.onLine || document.visibilityState !== "visible") {
+                        interruptedByNetworkOrBg = true;
+                        savePendingTerms(remaining);
+                        break;
+                    }
+
+                    // 複数一括生成がJSON不整合等で失敗した場合のみ、1語ずつフォールバック
+                    if (chunk.length > 1) {
+                        let fallbackSucceeded = 0;
+                        const failedInChunk = [];
+                        for (let j = 0; j < chunk.length; j++) {
+                            if (cancelGenerationFlag) break;
+                            const word = chunk[j];
+                            els.genStatusText.textContent = `個別モードで再試行中 (${j + 1}/${chunk.length}): 「${word}」...`;
+                            try {
+                                const single = await generateTermExplanation(word, signal);
+                                terms.unshift(createTermObject(single, word));
+                                saveTerms();
+                                renderCategoryTabs();
+                                renderTermsList();
+                                updateOfflineCacheUI();
+                                successCount++;
+                                fallbackSucceeded++;
+                            } catch (singleErr) {
+                                if (cancelGenerationFlag || (singleErr && singleErr.name === "AbortError")) break;
+                                recordDiagError(`fallbackGenerate(${word})`, singleErr);
+                                failedInChunk.push(word);
+                                if (!navigator.onLine || document.visibilityState !== "visible") {
+                                    interruptedByNetworkOrBg = true;
+                                    // 残りの未処理も戻す
+                                    failedInChunk.push(...chunk.slice(j + 1));
+                                    break;
+                                }
+                            }
+                        }
+                        remaining = [...failedInChunk, ...remaining.slice(chunk.length)];
+                        savePendingTerms(remaining);
+                        if (interruptedByNetworkOrBg || fallbackSucceeded === 0) {
+                            break;
+                        }
+                    } else {
+                        // 単一単語で失敗
+                        remaining = remaining.slice(1);
+                        savePendingTerms(remaining);
+                        showToast(`「${chunk[0]}」の解説生成に失敗しました`, "error");
+                    }
+                } finally {
+                    activeGenAbortController = null;
                 }
             }
 
+            isGeneratingTerms = false;
             els.genStatus.classList.add("hidden");
             els.addTermBtn.disabled = false;
             els.termInput.disabled = false;
             els.voiceInputBtn.disabled = false;
-            if (successCount > 0) {
+
+            if (successCount > 0 && !isResume) {
                 els.termInput.value = "";
                 els.termInput.style.height = "auto";
-                showToast(`${successCount}件のIT用語を保存しました！`, "success");
+            }
+
+            if (cancelGenerationFlag) {
+                return;
+            }
+            if (interruptedByNetworkOrBg && remaining.length > 0) {
+                showToast(`通信中断（残り${remaining.length}件）。アプリに戻ると自動で再開します`, "warn");
+            } else if (!keyErrorOccurred && successCount > 0) {
+                showToast(`${successCount}件のIT用語をまとめて保存しました！`, "success");
+            }
+        }
+
+        function resumePendingTermsIfNeeded() {
+            if (isGeneratingTerms || !navigator.onLine || !getActiveApiKey()) return;
+            const pending = loadPendingTerms();
+            if (pending.length > 0) {
+                processAndSaveTerms(pending, true);
             }
         }
 
@@ -3127,6 +3379,7 @@
             });
 
             on(els.addTermForm, "submit", handleAddTerms);
+            on(els.cancelGenBtn, "click", cancelTermGeneration);
 
             // 音声入力コントロール
             on(els.voiceInputBtn, "click", toggleVoiceInput);
@@ -3343,18 +3596,20 @@
             window.addEventListener("online", () => {
                 updateNetworkUI();
                 showToast("オンラインに復帰しました", "success");
+                resumePendingTermsIfNeeded();
             });
             window.addEventListener("offline", () => {
                 updateNetworkUI();
                 showToast("オフラインになりました（保存済み音声・標準音声で再生できます）", "warn");
             });
 
-            // iPhoneバックグラウンド復帰時の保護
+            // iPhoneバックグラウンド復帰時の保護＆未完了登録の自動再開
             document.addEventListener("visibilitychange", () => {
                 if (document.visibilityState === "visible") {
                     if (playbackState.isPlaying) {
                         requestWakeLock();
                     }
+                    resumePendingTermsIfNeeded();
                 } else {
                     if (voiceState.isRecording || voiceState.isStarting) {
                         cleanupVoiceResources();
@@ -3402,6 +3657,11 @@
             loadPersistedAudioKeys()
                 .then(() => renderTermsList())
                 .catch(err => recordDiagError("loadPersistedAudioKeys", err));
+
+            // 前回バックグラウンド切替等で未完了の登録があれば自動再開
+            setTimeout(() => {
+                resumePendingTermsIfNeeded();
+            }, 600);
         }
 
         if (document.readyState === "loading") {
