@@ -6,9 +6,9 @@
     <meta name="apple-mobile-web-app-capable" content="yes">
     <meta name="mobile-web-app-capable" content="yes">
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
-    <meta name="apple-mobile-web-app-title" content="AWS聞き流し">
+    <meta name="apple-mobile-web-app-title" content="IT聞き流し">
     <meta name="theme-color" content="#0f172a">
-    <title>AWS Listen & Learn - 通勤用聞き流し単語帳</title>
+    <title>IT Listen & Learn - 通勤用IT聞き流し単語帳</title>
     <!-- Tailwind CSS -->
     <script src="https://cdn.tailwindcss.com"></script>
     <!-- Google Fonts: Inter & Noto Sans JP -->
@@ -24,7 +24,7 @@
                             sans: ['"Inter"', '"Noto Sans JP"', 'sans-serif'],
                         },
                         colors: {
-                            aws: {
+                            brand: {
                                 dark: '#0f172a',
                                 card: '#1e293b',
                                 border: '#334155',
@@ -128,10 +128,10 @@
                     </svg>
                 </div>
                 <div class="min-w-0">
-                    <h1 class="text-base sm:text-lg font-bold tracking-tight text-white leading-tight truncate">AWS Listen & Learn</h1>
+                    <h1 class="text-base sm:text-lg font-bold tracking-tight text-white leading-tight truncate">IT Listen & Learn</h1>
                     <div class="flex items-center gap-1.5">
                         <span id="network-dot" class="w-1.5 h-1.5 rounded-full bg-emerald-400 shrink-0"></span>
-                        <p id="network-status-text" class="text-[11px] text-slate-400 truncate">オンライン・英語語源＆オフライン対応</p>
+                        <p id="network-status-text" class="text-[11px] text-slate-400 truncate">オンライン・IT全般・英語語源＆オフライン対応</p>
                     </div>
                 </div>
             </div>
@@ -157,7 +157,7 @@
             <div class="flex flex-wrap items-center justify-between gap-2 mb-3">
                 <label for="term-input" class="text-sm font-semibold text-slate-200 flex items-center gap-2">
                     <span class="w-2 h-2 rounded-full bg-amber-400"></span>
-                    AWS用語を登録（AIが簡潔に解説）
+                    IT用語を登録（AIが簡潔に解説）
                 </label>
                 <button type="button" id="voice-auto-submit-btn" class="text-[11px] font-medium px-2.5 py-1.5 rounded-full border transition bg-amber-500/15 text-amber-300 border-amber-500/40" title="音声入力が終わったら自動で解説を作成して保存">
                     話したら自動保存: ON
@@ -167,9 +167,9 @@
             <form id="add-term-form" class="flex flex-col sm:flex-row gap-2.5">
                 <div class="flex items-stretch gap-2 flex-1">
                     <div class="relative flex-1">
-                        <textarea id="term-input" rows="1" placeholder="入力またはマイクで話す（例: CloudFrontとRoute53）" class="w-full h-full bg-slate-950 border border-slate-700 focus:border-amber-500 focus:ring-2 focus:ring-amber-500/20 rounded-xl px-4 py-3 text-base text-white placeholder-slate-500 outline-none resize-none transition leading-snug"></textarea>
+                        <textarea id="term-input" rows="1" placeholder="入力またはマイクで話す（例: Docker, REST API, DNS）" class="w-full h-full bg-slate-950 border border-slate-700 focus:border-amber-500 focus:ring-2 focus:ring-amber-500/20 rounded-xl px-4 py-3 text-base text-white placeholder-slate-500 outline-none resize-none transition leading-snug"></textarea>
                     </div>
-                    <button type="button" id="voice-input-btn" class="min-w-[48px] w-12 sm:w-12 rounded-xl bg-slate-800 hover:bg-slate-700 active:scale-95 text-amber-400 border border-slate-700 hover:border-amber-500/60 flex items-center justify-center shrink-0 transition relative" aria-label="音声入力" title="マイクでAWS用語を音声入力">
+                    <button type="button" id="voice-input-btn" class="min-w-[48px] w-12 sm:w-12 rounded-xl bg-slate-800 hover:bg-slate-700 active:scale-95 text-amber-400 border border-slate-700 hover:border-amber-500/60 flex items-center justify-center shrink-0 transition relative" aria-label="音声入力" title="マイクでIT用語を音声入力">
                         <svg id="voice-mic-icon" class="w-5 h-5 pointer-events-none" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24">
                             <path stroke-linecap="round" stroke-linejoin="round" d="M12 1a3 3 0 00-3 3v8a3 3 0 006 0V4a3 3 0 00-3-3z" />
                             <path stroke-linecap="round" stroke-linejoin="round" d="M19 10v2a7 7 0 01-14 0v-2M12 19v4m-4 0h8" />
@@ -195,7 +195,7 @@
                         <span class="relative inline-flex rounded-full h-2.5 w-2.5 bg-rose-500"></span>
                     </span>
                     <div class="min-w-0 flex-1">
-                        <span id="voice-status-text" class="block truncate">聞き取り中... AWS用語を話してください（複数もOK）</span>
+                        <span id="voice-status-text" class="block truncate">聞き取り中... IT用語を話してください（複数もOK）</span>
                         <!-- マイク音量バー（録音モード時に声が届いているか可視化） -->
                         <div id="voice-level-wrap" class="hidden mt-1.5 w-full h-1.5 bg-rose-950/80 rounded-full overflow-hidden">
                             <div id="voice-level-bar" class="h-full bg-gradient-to-r from-amber-400 to-rose-400 transition-all duration-75" style="width: 8%"></div>
@@ -213,7 +213,7 @@
                     <circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle>
                     <path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"></path>
                 </svg>
-                <span id="generation-status-text">AIがAWS用語の解説を生成中...</span>
+                <span id="generation-status-text">AIがIT用語の解説を生成中...</span>
             </div>
         </section>
 
@@ -253,7 +253,7 @@
                 </div>
                 <p id="np-keypoint" class="text-xs sm:text-sm font-medium text-amber-300/90 mb-1.5 hidden"></p>
                 <p id="np-summary" class="text-sm sm:text-base text-slate-300 leading-relaxed">
-                    下の再生ボタンをタップすると、登録されたAWS用語と解説を連続で読み上げます。通勤中の耳学習に最適です。
+                    下の再生ボタンをタップすると、登録されたIT用語と解説を連続で読み上げます。通勤中の耳学習に最適です。
                 </p>
             </div>
 
@@ -345,7 +345,7 @@
 
             <!-- 空状態 -->
             <div id="empty-state" class="hidden text-center py-12 px-4 rounded-2xl border border-dashed border-slate-800 bg-slate-900/40">
-                <p class="text-sm font-medium text-slate-300 mb-1">条件に一致するAWS用語がありません</p>
+                <p class="text-sm font-medium text-slate-300 mb-1">条件に一致するIT用語がありません</p>
                 <p class="text-xs text-slate-500">上の入力欄から新しい用語を登録するか、検索・フィルタを解除してください</p>
             </div>
         </section>
@@ -433,12 +433,12 @@
                     <input type="text" id="edit-term" class="w-full bg-slate-950 border border-slate-700 rounded-xl px-3.5 py-2.5 text-sm text-white outline-none focus:border-amber-500">
                 </div>
                 <div>
-                    <label class="block text-xs font-medium text-slate-400 mb-1">略さない正式英語名（例: Elastic Compute Cloud）</label>
+                    <label class="block text-xs font-medium text-slate-400 mb-1">略さない正式英語名（例: Domain Name System）</label>
                     <input type="text" id="edit-fullname" placeholder="略語や英語名がある場合に入力" class="w-full bg-slate-950 border border-slate-700 rounded-xl px-3.5 py-2.5 text-sm text-white outline-none focus:border-amber-500">
                 </div>
                 <div>
                     <label class="block text-xs font-medium text-slate-400 mb-1">英語の意味・語源の補足（理解＆応用用）</label>
-                    <textarea id="edit-etymology" rows="2" placeholder="例: Edge＝端・末端、Location＝場所。ユーザーに一番近い端っこにある拠点という意味。" class="w-full bg-slate-950 border border-slate-700 rounded-xl px-3.5 py-2.5 text-sm text-white outline-none focus:border-amber-500 leading-relaxed"></textarea>
+                    <textarea id="edit-etymology" rows="2" placeholder="例: Representational State Transfer。リソースの状態を表現してやり取りする設計思想。" class="w-full bg-slate-950 border border-slate-700 rounded-xl px-3.5 py-2.5 text-sm text-white outline-none focus:border-amber-500 leading-relaxed"></textarea>
                 </div>
                 <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
                     <div>
@@ -547,7 +547,7 @@
                         <select id="setting-detail-level" class="bg-slate-900 border border-slate-700 rounded-lg px-3 py-2 text-xs text-white outline-none focus:border-amber-500 shrink-0">
                             <option value="short">超簡潔（1〜2文・約10秒）</option>
                             <option value="medium">標準（具体例つき・約20秒）</option>
-                            <option value="exam">試験対策寄り（特徴・使い分け含む）</option>
+                            <option value="exam">試験・実務対策（特徴・使い分け含む）</option>
                         </select>
                     </div>
 
@@ -603,7 +603,7 @@
                 <!-- 診断情報（エラー発生時のみ詳細表示） -->
                 <div class="text-[11px] text-slate-500 space-y-1.5 px-1">
                     <div class="flex items-center justify-between">
-                        <span>AWS Listen & Learn v2.2</span>
+                        <span>IT Listen & Learn v2.3</span>
                         <span id="diag-error-summary">エラーなし</span>
                     </div>
                     <pre id="diag-error-log" class="hidden bg-slate-950 border border-rose-500/30 rounded-lg p-2.5 text-[10px] text-rose-300 overflow-x-auto whitespace-pre-wrap"></pre>
@@ -613,7 +613,7 @@
             <!-- フッター -->
             <div class="px-5 py-3.5 border-t border-slate-800 flex justify-between items-center shrink-0 bg-slate-900">
                 <button type="button" id="reset-sample-btn" class="text-xs text-slate-400 hover:text-amber-400 underline transition py-1">
-                    サンプルAWS用語を再追加
+                    サンプルIT用語を再追加
                 </button>
                 <button type="button" id="close-settings-bottom" class="px-5 py-2.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-white text-sm font-semibold transition">
                     閉じる
@@ -642,15 +642,16 @@
 
     <script>
         /**
-         * AWS Listen & Learn v2.2 - 通勤聞き流し特化型AWS単語帳
-         * - Gemini API による簡潔解説＋略語フルスペル＋英語語源の自動生成
+         * IT Listen & Learn v2.3 - 通勤聞き流し特化型IT全般単語帳
+         * - 既存データ互換のためlocalStorage / IndexedDBキーを維持
+         * - Gemini API によるIT全般（開発・インフラ・ネットワーク・DB・クラウド・セキュリティ等）の簡潔解説＋略語フルスペル＋英語語源の自動生成
          * - iPhone / ホーム画面PWAでも確実に動作する「録音 → 16kHz WAV変換 → Gemini直接音声解析」入力
          * - Gemini TTS による自然音声読み上げ + IndexedDB永続キャッシュ（オフライン再生対応）
          * - Web Speech API による完全オフライン標準音声読み上げ＆電波断時の自動フォールバック
-         * - iPhone PWA最適化（Safe Area、タップ判定ズレ回避、iOS Audio/Speechアンロック、再生速度維持、Media Session）
          */
 
         const apiKey = ""; // 外部ホスティング時は設定モーダルから入力
+        // 既存ユーザーのデータ・APIキー・音声キャッシュを引き継ぐためキー名は維持
         const STORAGE_KEY_TERMS = "aws_listen_learn_terms_v1";
         const STORAGE_KEY_SETTINGS = "aws_listen_learn_settings_v1";
         const AUDIO_DB_NAME = "AwsListenLearnAudioDB";
@@ -659,74 +660,74 @@
 
         const DEFAULT_TERMS = [
             {
-                id: "sample-ec2",
-                term: "Amazon EC2",
-                fullName: "Elastic Compute Cloud",
-                etymology: "Elastic（ゴムのように伸縮自在な）＋ Compute（計算・処理能力）。必要な分だけ伸び縮みするクラウド上の計算機という意味です。",
-                reading: "アマゾン イーシーツー",
-                category: "コンピューティング",
-                keyPoint: "クラウド上に自由に作れる仮想サーバー",
-                summary: "クラウド上で仮想サーバーを数分で起動できるサービスです。アクセス数に応じてスペックを柔軟に変更でき、使った時間分だけ課金されるのが大きな特徴です。",
+                id: "sample-docker",
+                term: "Docker",
+                fullName: "Docker (港湾労働者・ドック由来)",
+                etymology: "船にコンテナを積み降ろしする港湾労働者（Docker）が由来。アプリと実行環境をコンテナという箱にまとめて、どこでも同じように動かせるイメージです。",
+                reading: "ドッカー",
+                category: "コンテナ・インフラ",
+                keyPoint: "アプリと実行環境をコンテナにまとめて動かす仕組み",
+                summary: "アプリケーションと必要なライブラリなどをコンテナという独立した箱にまとめて動かせるプラットフォームです。開発環境と本番環境の差異をなくし、起動も非常に高速です。",
                 mastered: false,
                 createdAt: Date.now() - 60000
             },
             {
-                id: "sample-s3",
-                term: "Amazon S3",
-                fullName: "Simple Storage Service",
-                etymology: "Simple（シンプルな）＋ Storage（保管庫）＋ Service。頭文字のSが3つ並ぶことからS3と呼ばれます。",
-                reading: "アマゾン エススリー",
-                category: "ストレージ",
-                keyPoint: "無制限にデータを保存できるオブジェクトストレージ",
-                summary: "画像や動画、バックアップファイルなどを安全に保管できるオブジェクトストレージです。イレブンナインと呼ばれる極めて高い耐久性を持ち、静的サイトの公開にも使われます。",
+                id: "sample-rest-api",
+                term: "REST API",
+                fullName: "Representational State Transfer Application Programming Interface",
+                etymology: "Representational（表現された）State（状態）を Transfer（転送する）設計思想。URLでデータを指定し、HTTPメソッドで操作するシンプルな約束事です。",
+                reading: "レスト エーピーアイ",
+                category: "バックエンド",
+                keyPoint: "HTTPの仕組みを活かしたWeb APIの代表的な設計スタイル",
+                summary: "Webシステム同士がデータをやり取りするための代表的な設計スタイルです。URLで対象のリソースを表し、GETやPOSTなどのHTTPメソッドで取得や更新を行うため分かりやすいのが特徴です。",
                 mastered: false,
                 createdAt: Date.now() - 50000
             },
             {
-                id: "sample-iam",
-                term: "AWS IAM",
-                fullName: "Identity and Access Management",
-                etymology: "Identity（本人確認・身元）と Access（利用権限）を Management（管理）すること。誰に何の鍵を渡すかを決めるイメージです。",
-                reading: "エーダブリューエス アイアム",
-                category: "セキュリティ",
-                keyPoint: "誰がどのリソースを操作できるかを管理する認証認可サービス",
-                summary: "AWSリソースへのアクセス権限を安全に管理するサービスです。ユーザーやロールに必要最小限の権限を割り当てることで、不正アクセスや誤操作を防ぎます。",
+                id: "sample-dns",
+                term: "DNS",
+                fullName: "Domain Name System",
+                etymology: "Domain Name（人間が読める住所）を管理する System（仕組み）。インターネット上の巨大な電話帳のような役割を持ちます。",
+                reading: "ディーエヌエス",
+                category: "ネットワーク",
+                keyPoint: "ドメイン名とIPアドレスを相互変換する仕組み",
+                summary: "人間が覚えやすいドメイン名と、コンピュータが通信に使うIPアドレスを結びつける仕組みです。ブラウザにURLを入力すると、DNSが接続先のサーバーの住所を調べて返してくれます。",
                 mastered: false,
                 createdAt: Date.now() - 40000
             },
             {
-                id: "sample-vpc",
-                term: "Amazon VPC",
-                fullName: "Virtual Private Cloud",
-                etymology: "Virtual（仮想の）＋ Private（自分専用の）＋ Cloud。クラウドの中に自分専用の塀で囲ったプライベート空間を作るイメージです。",
-                reading: "アマゾン ブイピーシー",
-                category: "ネットワーク",
-                keyPoint: "AWS上に構築する自分専用の仮想ネットワーク空間",
-                summary: "AWSの中に自分専用の仮想ネットワークを作れるサービスです。パブリックサブネットとプライベートサブネットを分け、ファイアウォールやルーティングを自由に設計できます。",
+                id: "sample-transaction",
+                term: "トランザクション",
+                fullName: "Transaction",
+                etymology: "英語で「商取引・一連の処理」を意味します。銀行の振込のように、出金と入金をセットで完了させるか、失敗したら両方取り消す考え方です。",
+                reading: "トランザクション",
+                category: "データベース",
+                keyPoint: "複数のDB操作をひとまとまりとして扱う仕組み",
+                summary: "データベースに対する複数の更新処理を、ひとまとまりの単位として扱う仕組みです。途中でエラーが起きた場合はすべて元の状態に戻すことで、データの整合性を安全に保ちます。",
                 mastered: false,
                 createdAt: Date.now() - 30000
             },
             {
-                id: "sample-lambda",
-                term: "AWS Lambda",
-                fullName: "AWS Lambda (ギリシャ文字 λ / ラムダ計算由来)",
-                etymology: "プログラミングの「無名関数（名前をつけずにさっと実行する処理）」を意味するラムダ計算が由来。サーバーを意識せず関数だけ動かす発想です。",
-                reading: "エーダブリューエス ラムダ",
-                category: "サーバーレス",
-                keyPoint: "サーバー管理不要でコードを実行できる仕組み",
-                summary: "サーバーを構築したり管理したりせず、プログラムのコードだけを実行できるサーバーレスサービスです。ファイルのアップロードなどのイベントをきっかけに動き、実行時間分だけ課金されます。",
+                id: "sample-zero-trust",
+                term: "ゼロトラスト",
+                fullName: "Zero Trust",
+                etymology: "Zero（ゼロ）＋ Trust（信頼）。社内ネットワークであっても「何も信頼しない」を前提に、すべてのアクセスを毎回検証するセキュリティの考え方です。",
+                reading: "ゼロトラスト",
+                category: "セキュリティ",
+                keyPoint: "社内・社外を問わずすべてのアクセスを毎回検証する設計",
+                summary: "社内ネットワークなら安全という従来の前提を捨て、すべての通信やユーザーを毎回認証・認可するセキュリティモデルです。リモートワークやクラウド利用が増えた現代の標準的な考え方です。",
                 mastered: false,
                 createdAt: Date.now() - 20000
             },
             {
-                id: "sample-edge-location",
-                term: "エッジロケーション",
-                fullName: "Edge Location",
-                etymology: "Edge（端っこ・末端）＋ Location（場所）。データセンターの中央ではなく、世界中のユーザーに一番近いネットワークの「端っこ」に置く配信拠点のことです。",
-                reading: "エッジロケーション",
-                category: "ネットワーク",
-                keyPoint: "ユーザーに最も近い場所から高速配信するための拠点",
-                summary: "CloudFrontなどで使われる世界中に配置されたキャッシュ拠点です。ユーザーに近い拠点から画像や動画を返すことで、通信の遅延を減らし表示速度を大幅に高めます。",
+                id: "sample-cicd",
+                term: "CI/CD",
+                fullName: "Continuous Integration / Continuous Delivery",
+                etymology: "Continuous（継続的な）Integration（統合）と Delivery（配信・リリース）。コードの変更からテスト・本番反映までを自動で流し続けるパイプラインのイメージです。",
+                reading: "シーアイ シーディー",
+                category: "DevOps・開発ツール",
+                keyPoint: "ビルド・テスト・デプロイを自動化する開発手法",
+                summary: "コードの変更をリポジトリに反映するたびに、ビルドや自動テスト、本番環境へのデプロイまでを自動実行する仕組みです。人為的なミスを減らし、高品質なリリースを素早く繰り返せます。",
                 mastered: false,
                 createdAt: Date.now() - 10000
             }
@@ -1029,7 +1030,7 @@
         function updateNetworkUI() {
             if (navigator.onLine) {
                 els.networkDot.className = "w-1.5 h-1.5 rounded-full bg-emerald-400 shrink-0";
-                els.networkStatusText.textContent = "オンライン・英語語源＆オフライン対応";
+                els.networkStatusText.textContent = "オンライン・IT全般・英語語源＆オフライン対応";
             } else {
                 els.networkDot.className = "w-1.5 h-1.5 rounded-full bg-amber-400 shrink-0";
                 els.networkStatusText.textContent = "オフラインモード（保存済み音声・標準音声で再生）";
@@ -1257,7 +1258,7 @@
                                     fullName: String(item.fullName || (def ? def.fullName : "")),
                                     etymology: String(item.etymology || (def ? def.etymology : "")),
                                     reading: String(item.reading || item.term),
-                                    category: String(item.category || "その他"),
+                                    category: String(item.category || "IT基礎・その他"),
                                     keyPoint: String(item.keyPoint || ""),
                                     summary: String(item.summary || ""),
                                     mastered: Boolean(item.mastered),
@@ -1354,26 +1355,26 @@
         }
 
         // ==========================================
-        // Gemini API: AWS用語の自動解説生成＆音声抽出
+        // Gemini API: IT全般用語の自動解説生成＆音声抽出
         // ==========================================
 
-        async function generateAwsExplanation(rawTerm) {
+        async function generateTermExplanation(rawTerm) {
             const detailGuides = {
                 short: "50〜80文字程度で超簡潔に、一言で本質が分かる解説にしてください。",
                 medium: "100〜140文字程度で、役割と具体的な使いどころを1つ交えた分かりやすい解説にしてください。",
-                exam: "130〜180文字程度で、AWS認定試験で問われやすい特徴や類似サービスとの違いを簡潔に含めてください。"
+                exam: "130〜180文字程度で、実務や資格試験で問われやすい特徴・メリットや類似技術との違いを簡潔に含めてください。"
             };
 
-            const systemPrompt = `あなたはAWS（Amazon Web Services）の優秀な講師です。
+            const systemPrompt = `あなたはIT・ソフトウェア開発・Web技術・クラウド・インフラ・ネットワーク・セキュリティ全般に精通した優秀なエンジニア講師です。
 ユーザーが通勤中に「耳で聞いて理解する（聞き流し学習）」ための簡潔な解説と、記憶に定着しやすい英語の語源・正式名称を作成してください。
 ルール：
-- 話し言葉に近い自然で明瞭な日本語（「〜するサービスです。」などのです・ます調）。
+- 話し言葉に近い自然で明瞭な日本語（「〜する仕組みです。」「〜に使われます。」などのです・ます調）。
 - 記号や箇条書き、Markdownは使わず、そのまま音声読み上げして違和感がない文章にすること。
-- 略語（EC2, VPC, RDS, SQS, IAM, CDN, NATなど）の場合は、fullNameに必ず略さない正式英語表記を入れること。
-- エッジロケーションやロードバランサー、スナップショットなど英語由来の用語も含め、etymologyに「英単語ごとの本来の意味や直訳からAWSでの役割がイメージできる補足（60〜100文字程度）」を必ず入れること。
+- 略語（API, DNS, ORM, CI/CD, SQL, JWT, CORS, EC2, VPCなど）の場合は、fullNameに必ず略さない正式英語表記を入れること。
+- 英語由来のIT用語（コンテナ、トランザクション、プロキシ、エッジロケーション等）も含め、etymologyに「英単語ごとの本来の意味や直訳からITでの役割がイメージできる補足（60〜100文字程度）」を必ず入れること。
 - ${detailGuides[settings.detailLevel] || detailGuides.medium}`;
 
-            const userPrompt = `次のAWS関連の用語について解説と英語の補足を作成してください: 「${rawTerm}」`;
+            const userPrompt = `次のIT・技術関連の用語について解説と英語の補足を作成してください: 「${rawTerm}」`;
 
             const payload = {
                 contents: [{ parts: [{ text: userPrompt }] }],
@@ -1385,11 +1386,11 @@
                         properties: {
                             term: {
                                 type: "STRING",
-                                description: "正式または一般的なAWS用語表記（例: Amazon CloudFront、エッジロケーション）"
+                                description: "正式または一般的なIT用語表記（例: Docker、REST API、DNS、Amazon EC2）"
                             },
                             fullName: {
                                 type: "STRING",
-                                description: "略語の略さない正式英語表記、または原語の英語表記（例: Elastic Compute Cloud、Edge Location）"
+                                description: "略語の略さない正式英語表記、または原語の英語表記（例: Domain Name System、Representational State Transfer）"
                             },
                             etymology: {
                                 type: "STRING",
@@ -1397,11 +1398,11 @@
                             },
                             reading: {
                                 type: "STRING",
-                                description: "日本語TTSが自然に発音できるカタカナ等の読み方（例: アマゾン クラウドフロント）"
+                                description: "日本語TTSが自然に発音できるカタカナ等の読み方（例: レスト エーピーアイ、ディーエヌエス）"
                             },
                             category: {
                                 type: "STRING",
-                                description: "カテゴリ（コンピューティング、ストレージ、データベース、ネットワーク、セキュリティ、サーバーレス、コンテナ、運用・監視、アプリ統合、AI・分析、アーキテクチャ、その他のいずれか）"
+                                description: "カテゴリ（フロントエンド、バックエンド、クラウド・AWS、コンテナ・インフラ、ネットワーク、データベース、セキュリティ、アーキテクチャ・設計、DevOps・開発ツール、AI・データ、IT基礎・その他のいずれか）"
                             },
                             keyPoint: {
                                 type: "STRING",
@@ -1426,11 +1427,11 @@
             return JSON.parse(text);
         }
 
-        async function extractAwsTermsFromVoiceText(spokenText) {
+        async function extractTermsFromVoiceText(spokenText) {
             const payload = {
                 contents: [{
                     parts: [{
-                        text: `ユーザーはUdemy等でAWSを学習中に、登録したいAWS用語を音声入力しました。\n音声認識の誤字やカタカナ表記を補正し、含まれているAWS関連の用語（サービス名やIT/クラウド用語）だけを配列で抽出してください。\n発話テキスト: 「${spokenText}」`
+                        text: `ユーザーはIT・ソフトウェア開発・クラウド等を学習中に、登録したいIT用語を音声入力しました。\n音声認識の誤字やカタカナ表記を補正し、含まれているIT・技術関連の用語（プログラミング、Web、インフラ、ネットワーク、DB、クラウド、セキュリティ等）だけを配列で抽出してください。\n発話テキスト: 「${spokenText}」`
                     }]
                 }],
                 generationConfig: {
@@ -1500,7 +1501,7 @@
             }
         }
 
-        async function extractAwsTermsFromAudioBlob(rawBlob) {
+        async function extractTermsFromAudioBlob(rawBlob) {
             const { blob, mimeType } = await convertBlobToWavIfPossible(rawBlob);
             const base64Data = await new Promise((resolve, reject) => {
                 const reader = new FileReader();
@@ -1518,7 +1519,7 @@
                     role: "user",
                     parts: [
                         {
-                            text: "この音声はAWS学習者が登録したいAWS用語を話したものです。日本語や英語の発音を聞き取り、含まれているAWS関連の用語（サービス名やクラウド用語）を正確な表記に整えて配列で返してください。用語が聞き取れない場合は空配列を返してください。"
+                            text: "この音声はITエンジニア・学習者が登録したいIT用語を話したものです。日本語や英語の発音を聞き取り、含まれているIT・ソフトウェア開発・インフラ・ネットワーク・クラウド等の技術用語を正確な表記に整えて配列で返してください。用語が聞き取れない場合は空配列を返してください。"
                         },
                         {
                             inlineData: {
@@ -1721,7 +1722,7 @@
                 voiceState.stopHandled = false;
                 voiceState.isRecording = true;
 
-                els.voiceStatusText.textContent = "聞き取り中... AWS用語を話してください（複数もOK）";
+                els.voiceStatusText.textContent = "聞き取り中... IT用語を話してください（複数もOK）";
                 els.voiceLevelWrap.classList.add("hidden");
                 updateVoiceUI();
 
@@ -1927,11 +1928,11 @@
             els.termInput.disabled = true;
             els.voiceInputBtn.disabled = true;
             els.genStatus.classList.remove("hidden");
-            els.genStatusText.textContent = `音声「${transcript}」からAWS用語を認識中...`;
+            els.genStatusText.textContent = `音声「${transcript}」からIT用語を認識中...`;
 
             let extracted = [];
             try {
-                extracted = await extractAwsTermsFromVoiceText(transcript);
+                extracted = await extractTermsFromVoiceText(transcript);
             } catch (e) {
                 extracted = transcript.split(/[\n,、\s]+/).map(s => s.trim()).filter(Boolean);
             }
@@ -1949,16 +1950,16 @@
             els.termInput.disabled = true;
             els.voiceInputBtn.disabled = true;
             els.genStatus.classList.remove("hidden");
-            els.genStatusText.textContent = "録音音声からAWS用語を解析中...";
+            els.genStatusText.textContent = "録音音声からIT用語を解析中...";
 
             try {
-                const extracted = await extractAwsTermsFromAudioBlob(blob);
+                const extracted = await extractTermsFromAudioBlob(blob);
                 if (extracted.length === 0) {
                     els.genStatus.classList.add("hidden");
                     els.addTermBtn.disabled = false;
                     els.termInput.disabled = false;
                     els.voiceInputBtn.disabled = false;
-                    showToast("AWS用語が聞き取れませんでした。もう一度お試しください", "info");
+                    showToast("IT用語が聞き取れませんでした。もう一度お試しください", "info");
                     return;
                 }
 
@@ -2387,7 +2388,6 @@
                 return new Promise((resolve, reject) => {
                     if (token !== playbackState.sessionToken || !text) return resolve();
                     window.speechSynthesis.cancel();
-                    // iOS Safariでcancel()直後のspeak()が無視される問題を防ぐため少し待機
                     setTimeout(() => {
                         if (token !== playbackState.sessionToken) return resolve();
                         let settled = false;
@@ -2481,8 +2481,8 @@
             try {
                 navigator.mediaSession.metadata = new MediaMetadata({
                     title: item.term,
-                    artist: `AWS - ${item.category}`,
-                    album: "AWS Listen & Learn"
+                    artist: `IT - ${item.category}`,
+                    album: "IT Listen & Learn"
                 });
                 navigator.mediaSession.setActionHandler("play", () => handlePlayPause());
                 navigator.mediaSession.setActionHandler("pause", () => stopPlayback(false));
@@ -2500,7 +2500,7 @@
 
             const filtered = getFilteredTerms();
             if (filtered.length === 0) {
-                showToast("再生できるAWS用語がありません", "warn");
+                showToast("再生できるIT用語がありません", "warn");
                 return;
             }
 
@@ -2620,7 +2620,7 @@
                 els.npEtymologyBox.classList.add("hidden");
                 els.npKeypoint.classList.add("hidden");
                 els.npCategory.classList.add("hidden");
-                els.npSummary.textContent = "下の再生ボタンをタップすると、登録されたAWS用語と解説を連続で読み上げます。通勤中の耳学習に最適です。";
+                els.npSummary.textContent = "下の再生ボタンをタップすると、登録されたIT用語と解説を連続で読み上げます。通勤中の耳学習に最適です。";
                 els.miniTerm.textContent = "再生停止中";
                 els.miniSub.textContent = "プレイリストから聞き流し";
                 if (els.miniQueuePos) els.miniQueuePos.textContent = `0 / ${getFilteredTerms().length}`;
@@ -2818,14 +2818,14 @@
                     : `AIが「${word}」の解説を作成中...`;
 
                 try {
-                    const generated = await generateAwsExplanation(word);
+                    const generated = await generateTermExplanation(word);
                     const newItem = {
                         id: `term-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
                         term: generated.term || word,
                         fullName: generated.fullName || "",
                         etymology: generated.etymology || "",
                         reading: generated.reading || word,
-                        category: generated.category || "その他",
+                        category: generated.category || "IT基礎・その他",
                         keyPoint: generated.keyPoint || "",
                         summary: generated.summary || "",
                         mastered: false,
@@ -2856,7 +2856,7 @@
             if (successCount > 0) {
                 els.termInput.value = "";
                 els.termInput.style.height = "auto";
-                showToast(`${successCount}件のAWS用語を保存しました！`, "success");
+                showToast(`${successCount}件のIT用語を保存しました！`, "success");
             }
         }
 
@@ -2905,12 +2905,12 @@
             els.aiRegenEditBtn.disabled = true;
             els.aiRegenEditBtn.textContent = "生成中...";
             try {
-                const gen = await generateAwsExplanation(termName);
+                const gen = await generateTermExplanation(termName);
                 els.editTerm.value = gen.term || termName;
                 els.editFullname.value = gen.fullName || "";
                 els.editEtymology.value = gen.etymology || "";
                 els.editReading.value = gen.reading || termName;
-                els.editCategory.value = gen.category || "その他";
+                els.editCategory.value = gen.category || "IT基礎・その他";
                 els.editKeypoint.value = gen.keyPoint || "";
                 els.editSummary.value = gen.summary || "";
                 showToast("英語名・語源と解説を再生成しました", "success");
@@ -2932,7 +2932,7 @@
             target.fullName = els.editFullname.value.trim();
             target.etymology = els.editEtymology.value.trim();
             target.reading = els.editReading.value.trim() || target.term;
-            target.category = els.editCategory.value.trim() || "その他";
+            target.category = els.editCategory.value.trim() || "IT基礎・その他";
             target.keyPoint = els.editKeypoint.value.trim();
             target.summary = els.editSummary.value.trim();
 
@@ -3037,7 +3037,7 @@
                 const a = document.createElement("a");
                 const dateStr = new Date().toISOString().slice(0, 10);
                 a.href = url;
-                a.download = `aws-listen-learn-${dateStr}.json`;
+                a.download = `it-listen-learn-${dateStr}.json`;
                 document.body.appendChild(a);
                 a.click();
                 document.body.removeChild(a);
@@ -3064,7 +3064,7 @@
                         fullName: String(item.fullName || ""),
                         etymology: String(item.etymology || ""),
                         reading: String(item.reading || item.term),
-                        category: String(item.category || "その他"),
+                        category: String(item.category || "IT基礎・その他"),
                         keyPoint: String(item.keyPoint || ""),
                         summary: String(item.summary),
                         mastered: Boolean(item.mastered),
@@ -3107,7 +3107,7 @@
             renderCategoryTabs();
             renderTermsList();
             updateOfflineCacheUI();
-            showToast(added > 0 ? `サンプル用語を${added}件追加しました` : "サンプル用語はすでに登録済みです", "info");
+            showToast(added > 0 ? `サンプルIT用語を${added}件追加しました` : "サンプルIT用語はすでに登録済みです", "info");
         }
 
         // ==========================================
