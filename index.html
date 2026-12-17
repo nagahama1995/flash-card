@@ -150,14 +150,20 @@
 
             <!-- 音声聞き取り中ステータス表示 -->
             <div id="voice-status" class="hidden mt-3 flex items-center justify-between gap-2.5 text-xs sm:text-sm text-rose-200 bg-rose-500/15 border border-rose-500/35 rounded-xl px-3.5 py-2.5">
-                <div class="flex items-center gap-2.5 min-w-0">
+                <div class="flex items-center gap-2.5 min-w-0 flex-1">
                     <span class="relative flex h-2.5 w-2.5 shrink-0">
                         <span class="animate-ping absolute inline-flex h-full w-full rounded-full bg-rose-400 opacity-75"></span>
                         <span class="relative inline-flex rounded-full h-2.5 w-2.5 bg-rose-500"></span>
                     </span>
-                    <span id="voice-status-text" class="truncate">聞き取り中... AWS用語を話してください（複数もOK）</span>
+                    <div class="min-w-0 flex-1">
+                        <span id="voice-status-text" class="block truncate">聞き取り中... AWS用語を話してください（複数もOK）</span>
+                        <!-- マイク音量バー（録音モード時に声が届いているか可視化） -->
+                        <div id="voice-level-wrap" class="hidden mt-1.5 w-full h-1.5 bg-rose-950/80 rounded-full overflow-hidden">
+                            <div id="voice-level-bar" class="h-full bg-gradient-to-r from-amber-400 to-rose-400 transition-all duration-75" style="width: 8%"></div>
+                        </div>
+                    </div>
                 </div>
-                <button type="button" id="voice-stop-btn" class="px-3 py-1 rounded-lg bg-rose-500 hover:bg-rose-400 text-white text-xs font-bold shrink-0 transition">
+                <button type="button" id="voice-stop-btn" class="px-3.5 py-1.5 rounded-lg bg-rose-500 hover:bg-rose-400 active:scale-95 text-white text-xs font-bold shrink-0 transition">
                     完了
                 </button>
             </div>
@@ -697,357 +703,500 @@
         // 音声入力状態管理
         const voiceState = {
             isRecording: false,
+            isStarting: false,
             mode: null,              // "speech" | "recorder"
             recognition: null,
             mediaRecorder: null,
             audioChunks: [],
             stream: null,
+            audioCtx: null,
+            analyser: null,
+            levelRafId: null,
+            timerIntervalId: null,
+            stopFallbackTimer: null,
+            recordStartTime: 0,
             latestTranscript: "",
-            manualStop: false
+            manualStop: false,
+            stopHandled: false
         };
-
-        // Gemini TTS音声のメモリキャッシュ & IndexedDB永続キャッシュ管理
-        const audioCache = new Map();
-        const persistedAudioKeys = new Set();
-        const prefetchingKeys = new Set();
-        let audioDbPromise = null;
-        let isBatchPrefetching = false;
-        let cancelBatchPrefetch = false;
-        let wakeLockSentinel = null;
-        let iosAudioUnlocked = false;
-
-        // DOM要素参照
-        const els = {
-            networkDot: document.getElementById("network-dot"),
-            networkStatusText: document.getElementById("network-status-text"),
-            totalCountBadge: document.getElementById("total-count-badge"),
-            addTermForm: document.getElementById("add-term-form"),
-            termInput: document.getElementById("term-input"),
-            addTermBtn: document.getElementById("add-term-btn"),
-            voiceInputBtn: document.getElementById("voice-input-btn"),
-            voiceMicIcon: document.getElementById("voice-mic-icon"),
-            voiceStopIcon: document.getElementById("voice-stop-icon"),
+// ... existing code ... -->
             voiceAutoSubmitBtn: document.getElementById("voice-auto-submit-btn"),
             voiceStatus: document.getElementById("voice-status"),
             voiceStatusText: document.getElementById("voice-status-text"),
+            voiceLevelWrap: document.getElementById("voice-level-wrap"),
+            voiceLevelBar: document.getElementById("voice-level-bar"),
             voiceStopBtn: document.getElementById("voice-stop-btn"),
             genStatus: document.getElementById("generation-status"),
-            genStatusText: document.getElementById("generation-status-text"),
+// ... existing code ... -->
+        /**
+         * 録音BlobをGemini APIで最も安定する16kHzモノラルWAVへ変換（失敗時は元データを使用）
+         */
+        async function convertBlobToWavIfPossible(blob) {
+            try {
+                const arrayBuffer = await blob.arrayBuffer();
+                const AudioCtx = window.AudioContext || window.webkitAudioContext;
+                if (!AudioCtx) {
+                    return { blob, mimeType: (blob.type && blob.type.split(";")[0]) || "audio/mp4" };
+                }
 
-            eqIndicator: document.getElementById("eq-indicator"),
-            playerStateLabel: document.getElementById("player-state-label"),
-            engineToggleBtn: document.getElementById("engine-toggle-btn"),
-            engineBadgeDot: document.getElementById("engine-badge-dot"),
-            engineBadgeText: document.getElementById("engine-badge-text"),
-            npCategory: document.getElementById("np-category"),
-            npTerm: document.getElementById("np-term"),
-            npFullname: document.getElementById("np-fullname"),
-            npEtymologyBox: document.getElementById("np-etymology-box"),
-            npEtymology: document.getElementById("np-etymology"),
-            npKeypoint: document.getElementById("np-keypoint"),
-            npSummary: document.getElementById("np-summary"),
+                const tempCtx = new AudioCtx();
+                const decoded = await tempCtx.decodeAudioData(arrayBuffer.slice(0));
+                await tempCtx.close().catch(() => {});
 
-            speedBtn: document.getElementById("speed-btn"),
-            pauseGapBtn: document.getElementById("pause-gap-btn"),
-            readEtymologyBtn: document.getElementById("read-etymology-btn"),
-            shuffleBtn: document.getElementById("shuffle-btn"),
-            repeatBtn: document.getElementById("repeat-btn"),
+                const targetRate = 16000;
+                const length = Math.max(1, Math.ceil(decoded.duration * targetRate));
+                const OfflineCtx = window.OfflineAudioContext || window.webkitOfflineAudioContext;
+                let channelData;
+                let sampleRate;
 
-            offlineCacheSummary: document.getElementById("offline-cache-summary"),
-            offlineCacheSub: document.getElementById("offline-cache-sub"),
-            offlineProgressWrap: document.getElementById("offline-progress-wrap"),
-            offlineProgressBar: document.getElementById("offline-progress-bar"),
-            prefetchAllBtn: document.getElementById("prefetch-all-btn"),
+                if (OfflineCtx) {
+                    const offlineCtx = new OfflineCtx(1, length, targetRate);
+                    const src = offlineCtx.createBufferSource();
+                    src.buffer = decoded;
+                    src.connect(offlineCtx.destination);
+                    src.start(0);
+                    const rendered = await offlineCtx.startRendering();
+                    channelData = rendered.getChannelData(0);
+                    sampleRate = targetRate;
+                } else {
+                    channelData = decoded.getChannelData(0);
+                    sampleRate = decoded.sampleRate;
+                }
 
-            searchInput: document.getElementById("search-input"),
-            filterUnmasteredBtn: document.getElementById("filter-unmastered-btn"),
-            categoryTabs: document.getElementById("category-tabs"),
-            playlistInfo: document.getElementById("playlist-info"),
-            termsList: document.getElementById("terms-list"),
-            emptyState: document.getElementById("empty-state"),
-
-            miniTerm: document.getElementById("mini-term"),
-            miniSub: document.getElementById("mini-sub"),
-            miniQueuePos: document.getElementById("mini-queue-pos"),
-            prevBtn: document.getElementById("prev-btn"),
-            playPauseBtn: document.getElementById("play-pause-btn"),
-            iconPlay: document.getElementById("icon-play"),
-            iconPause: document.getElementById("icon-pause"),
-            iconLoading: document.getElementById("icon-loading"),
-            nextBtn: document.getElementById("next-btn"),
-            miniMasterBtn: document.getElementById("mini-master-btn"),
-            mobileMasterBtn: document.getElementById("mobile-master-btn"),
-            mobileSpeedBtn: document.getElementById("mobile-speed-btn"),
-            mobileSpeedVal: document.getElementById("mobile-speed-val"),
-
-            editModal: document.getElementById("edit-modal"),
-            closeEditModal: document.getElementById("close-edit-modal"),
-            cancelEditBtn: document.getElementById("cancel-edit-btn"),
-            saveEditBtn: document.getElementById("save-edit-btn"),
-            aiRegenEditBtn: document.getElementById("ai-regen-edit-btn"),
-            editId: document.getElementById("edit-id"),
-            editTerm: document.getElementById("edit-term"),
-            editFullname: document.getElementById("edit-fullname"),
-            editEtymology: document.getElementById("edit-etymology"),
-            editReading: document.getElementById("edit-reading"),
-            editCategory: document.getElementById("edit-category"),
-            editKeypoint: document.getElementById("edit-keypoint"),
-            editSummary: document.getElementById("edit-summary"),
-
-            openSettingsBtn: document.getElementById("open-settings-btn"),
-            settingsModal: document.getElementById("settings-modal"),
-            closeSettingsModal: document.getElementById("close-settings-modal"),
-            closeSettingsBottom: document.getElementById("close-settings-bottom"),
-            settingEngine: document.getElementById("setting-engine"),
-            settingVoice: document.getElementById("setting-voice"),
-            settingTermRepeat: document.getElementById("setting-term-repeat"),
-            settingDetailLevel: document.getElementById("setting-detail-level"),
-            settingReadEtymology: document.getElementById("setting-read-etymology"),
-            settingApiKey: document.getElementById("setting-api-key"),
-            settingsCacheCount: document.getElementById("settings-cache-count"),
-            clearAudioCacheBtn: document.getElementById("clear-audio-cache-btn"),
-            exportJsonBtn: document.getElementById("export-json-btn"),
-            toggleImportBtn: document.getElementById("toggle-import-btn"),
-            importArea: document.getElementById("import-area"),
-            importJsonInput: document.getElementById("import-json-input"),
-            confirmImportBtn: document.getElementById("confirm-import-btn"),
-            resetSampleBtn: document.getElementById("reset-sample-btn"),
-
-            confirmModal: document.getElementById("confirm-modal"),
-            confirmTitle: document.getElementById("confirm-title"),
-            confirmMessage: document.getElementById("confirm-message"),
-            confirmCancel: document.getElementById("confirm-cancel"),
-            confirmOk: document.getElementById("confirm-ok"),
-
-            toastContainer: document.getElementById("toast-container"),
-            audioPlayer: document.getElementById("tts-audio-player")
-        };
-
-        function getActiveApiKey() {
-            return (settings.customApiKey && settings.customApiKey.trim()) ? settings.customApiKey.trim() : apiKey;
+                const pcm16 = new Int16Array(channelData.length);
+                for (let i = 0; i < channelData.length; i++) {
+                    const s = Math.max(-1, Math.min(1, channelData[i]));
+                    pcm16[i] = s < 0 ? s * 0x8000 : s * 0x7fff;
+                }
+                const wavBlob = pcmToWavBlob(pcm16, sampleRate);
+                return { blob: wavBlob, mimeType: "audio/wav" };
+            } catch (e) {
+                const rawMime = (blob.type && blob.type.split(";")[0]) || "audio/mp4";
+                return { blob, mimeType: rawMime };
+            }
         }
 
         /**
-         * iOS Safariで非同期fetch後のAudio再生がブロックされないよう初回操作でアンロック
+         * 録音Blobを直接Geminiに送ってAWS用語を抽出（iPhone / PWAでも安定動作）
          */
-        function unlockAudioForIOS() {
-            if (iosAudioUnlocked) return;
-            iosAudioUnlocked = true;
-            try {
-                els.audioPlayer.src = SILENT_WAV_DATA_URI;
-                const p = els.audioPlayer.play();
-                if (p && typeof p.then === "function") {
-                    p.then(() => {
-                        els.audioPlayer.pause();
-                    }).catch(() => {});
-                }
-            } catch (e) { /* 無視 */ }
-        }
-
-        // ==========================================
-        // IndexedDB: オフライン再生用 WAV音声永続キャッシュ
-        // ==========================================
-
-        function openAudioDb() {
-            if (audioDbPromise) return audioDbPromise;
-            audioDbPromise = new Promise((resolve, reject) => {
-                if (!("indexedDB" in window)) {
-                    return reject(new Error("IndexedDB非対応"));
-                }
-                const req = indexedDB.open(AUDIO_DB_NAME, 1);
-                req.onupgradeneeded = (e) => {
-                    const db = e.target.result;
-                    if (!db.objectStoreNames.contains(AUDIO_STORE_NAME)) {
-                        db.createObjectStore(AUDIO_STORE_NAME);
-                    }
+        async function extractAwsTermsFromAudioBlob(rawBlob) {
+            const { blob, mimeType } = await convertBlobToWavIfPossible(rawBlob);
+            const base64Data = await new Promise((resolve, reject) => {
+                const reader = new FileReader();
+                reader.onloadend = () => {
+                    const dataUrl = reader.result || "";
+                    const base64 = String(dataUrl).split(",")[1] || "";
+                    resolve(base64);
                 };
-                req.onsuccess = () => resolve(req.result);
-                req.onerror = () => reject(req.error);
+                reader.onerror = reject;
+                reader.readAsDataURL(blob);
             });
-            return audioDbPromise;
-        }
 
-        async function loadPersistedAudioKeys() {
-            try {
-                const db = await openAudioDb();
-                await new Promise((resolve) => {
-                    const tx = db.transaction(AUDIO_STORE_NAME, "readonly");
-                    const store = tx.objectStore(AUDIO_STORE_NAME);
-                    const req = store.getAllKeys();
-                    req.onsuccess = () => {
-                        persistedAudioKeys.clear();
-                        (req.result || []).forEach(k => persistedAudioKeys.add(k));
-                        resolve();
-                    };
-                    req.onerror = () => resolve();
-                });
-            } catch (e) {
-                // IndexedDB利用不可環境は無視
-            }
-            updateOfflineCacheUI();
-        }
-
-        async function getCachedAudioBlob(key) {
-            try {
-                const db = await openAudioDb();
-                return await new Promise((resolve) => {
-                    const tx = db.transaction(AUDIO_STORE_NAME, "readonly");
-                    const req = tx.objectStore(AUDIO_STORE_NAME).get(key);
-                    req.onsuccess = () => resolve(req.result || null);
-                    req.onerror = () => resolve(null);
-                });
-            } catch (e) {
-                return null;
-            }
-        }
-
-        async function saveCachedAudioBlob(key, blob) {
-            try {
-                const db = await openAudioDb();
-                await new Promise((resolve) => {
-                    const tx = db.transaction(AUDIO_STORE_NAME, "readwrite");
-                    tx.objectStore(AUDIO_STORE_NAME).put(blob, key);
-                    tx.oncomplete = () => {
-                        persistedAudioKeys.add(key);
-                        resolve();
-                    };
-                    tx.onerror = () => resolve();
-                });
-                updateOfflineCacheUI();
-            } catch (e) {
-                // 容量不足等はメモリキャッシュのみで継続
-            }
-        }
-
-        async function clearAllAudioCache() {
-            try {
-                const db = await openAudioDb();
-                await new Promise((resolve) => {
-                    const tx = db.transaction(AUDIO_STORE_NAME, "readwrite");
-                    tx.objectStore(AUDIO_STORE_NAME).clear();
-                    tx.oncomplete = () => resolve();
-                    tx.onerror = () => resolve();
-                });
-            } catch (e) { /* 無視 */ }
-            audioCache.forEach(url => URL.revokeObjectURL(url));
-            audioCache.clear();
-            persistedAudioKeys.clear();
-            updateOfflineCacheUI();
-            renderTermsList();
-        }
-
-        /**
-         * 画面スリープ防止（Wake Lock API・対応端末のみ）
-         */
-        async function requestWakeLock() {
-            if (!("wakeLock" in navigator)) return;
-            try {
-                if (!wakeLockSentinel) {
-                    wakeLockSentinel = await navigator.wakeLock.request("screen");
-                    wakeLockSentinel.addEventListener("release", () => {
-                        wakeLockSentinel = null;
-                    });
+            const payload = {
+                contents: [{
+                    role: "user",
+                    parts: [
+                        {
+                            text: "この音声はAWS学習者が登録したいAWS用語を話したものです。日本語や英語の発音を聞き取り、含まれているAWS関連の用語（サービス名やクラウド用語）を正確な表記に整えて配列で返してください。用語が聞き取れない場合は空配列を返してください。"
+                        },
+                        {
+                            inlineData: {
+                                mimeType,
+                                data: base64Data
+                            }
+                        }
+                    ]
+                }],
+                generationConfig: {
+                    responseMimeType: "application/json",
+                    responseSchema: {
+                        type: "OBJECT",
+                        properties: {
+                            terms: {
+                                type: "ARRAY",
+                                items: { type: "STRING" }
+                            }
+                        },
+                        required: ["terms"]
+                    }
                 }
-            } catch (e) { /* 無視 */ }
-        }
-
-        function releaseWakeLock() {
-            if (wakeLockSentinel) {
-                wakeLockSentinel.release().catch(() => {});
-                wakeLockSentinel = null;
-            }
-        }
-
-        function updateNetworkUI() {
-            const online = navigator.onLine;
-            if (online) {
-                els.networkDot.className = "w-1.5 h-1.5 rounded-full bg-emerald-400";
-                els.networkStatusText.textContent = "オンライン・英語語源＆オフライン対応";
-            } else {
-                els.networkDot.className = "w-1.5 h-1.5 rounded-full bg-amber-400 animate-pulse";
-                els.networkStatusText.textContent = "オフラインモード（保存済み音声・端末音声で再生可）";
-            }
-        }
-
-        // ==========================================
-        // ユーティリティ関数
-        // ==========================================
-
-        function showToast(message, type = "info") {
-            const toast = document.createElement("div");
-            const colorClasses = {
-                info: "bg-slate-800 border-slate-600 text-slate-100",
-                success: "bg-emerald-950/95 border-emerald-500/50 text-emerald-200",
-                error: "bg-rose-950/95 border-rose-500/50 text-rose-200",
-                warn: "bg-amber-950/95 border-amber-500/50 text-amber-200"
             };
-            toast.className = `pointer-events-auto px-4 py-3 rounded-xl border text-xs sm:text-sm font-medium shadow-xl backdrop-blur-md transition-all duration-300 opacity-0 -translate-y-2 ${colorClasses[type] || colorClasses.info}`;
-            toast.textContent = message;
-            els.toastContainer.appendChild(toast);
 
-            requestAnimationFrame(() => {
-                toast.classList.remove("opacity-0", "-translate-y-2");
-            });
+            const url = `https://generativelanguage.googleapis.com/v1beta/models/gemini-3-flash-preview:generateContent?key=${getActiveApiKey()}`;
+            const result = await fetchWithBackoff(url, {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify(payload)
+            }, 2);
 
-            setTimeout(() => {
-                toast.classList.add("opacity-0", "-translate-y-2");
-                setTimeout(() => toast.remove(), 300);
-            }, 3000);
+            const text = result?.candidates?.[0]?.content?.parts?.[0]?.text;
+            if (!text) return [];
+            const parsed = JSON.parse(text);
+            return Array.isArray(parsed.terms) ? parsed.terms.map(t => String(t).trim()).filter(Boolean) : [];
         }
 
-        function showConfirm(title, message, okLabel = "実行する") {
-            return new Promise((resolve) => {
-                els.confirmTitle.textContent = title;
-                els.confirmMessage.textContent = message;
-                els.confirmOk.textContent = okLabel;
-                els.confirmModal.classList.remove("hidden");
-                els.confirmModal.classList.add("flex");
+        // ==========================================
+        // 音声入力コントロール（iOS/PWAは確実な録音→Gemini解析、PCはWeb Speech API対応）
+        // ==========================================
 
-                const cleanup = (result) => {
-                    els.confirmModal.classList.add("hidden");
-                    els.confirmModal.classList.remove("flex");
-                    els.confirmOk.onclick = null;
-                    els.confirmCancel.onclick = null;
-                    resolve(result);
+        function isIOSOrStandalonePWA() {
+            const isIOS = /iPad|iPhone|iPod/.test(navigator.userAgent) ||
+                (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
+            const isStandalone = window.navigator.standalone === true ||
+                (window.matchMedia && window.matchMedia("(display-mode: standalone)").matches);
+            return isIOS || isStandalone;
+        }
+
+        function cleanupVoiceResources() {
+            if (voiceState.stopFallbackTimer) {
+                clearTimeout(voiceState.stopFallbackTimer);
+                voiceState.stopFallbackTimer = null;
+            }
+            if (voiceState.timerIntervalId) {
+                clearInterval(voiceState.timerIntervalId);
+                voiceState.timerIntervalId = null;
+            }
+            if (voiceState.levelRafId) {
+                cancelAnimationFrame(voiceState.levelRafId);
+                voiceState.levelRafId = null;
+            }
+            if (voiceState.stream) {
+                voiceState.stream.getTracks().forEach(t => {
+                    try { t.stop(); } catch (e) {}
+                });
+                voiceState.stream = null;
+            }
+            if (voiceState.audioCtx) {
+                voiceState.audioCtx.close().catch(() => {});
+                voiceState.audioCtx = null;
+            }
+            voiceState.analyser = null;
+            voiceState.recognition = null;
+            voiceState.mediaRecorder = null;
+            voiceState.isRecording = false;
+            voiceState.isStarting = false;
+            voiceState.mode = null;
+            if (els.voiceLevelWrap) els.voiceLevelWrap.classList.add("hidden");
+            if (els.voiceLevelBar) els.voiceLevelBar.style.width = "8%";
+            updateVoiceUI();
+        }
+
+        function updateVoiceUI() {
+            if (settings.autoSubmitVoice) {
+                els.voiceAutoSubmitBtn.textContent = "話したら自動保存: ON";
+                els.voiceAutoSubmitBtn.className = "text-[11px] font-medium px-2.5 py-1 rounded-full border transition bg-amber-500/15 text-amber-300 border-amber-500/40";
+            } else {
+                els.voiceAutoSubmitBtn.textContent = "話したら自動保存: OFF";
+                els.voiceAutoSubmitBtn.className = "text-[11px] font-medium px-2.5 py-1 rounded-full border transition bg-slate-800 text-slate-400 border-slate-700";
+            }
+
+            if (voiceState.isRecording || voiceState.isStarting) {
+                els.voiceInputBtn.className = "w-12 sm:w-12 rounded-xl bg-rose-600 hover:bg-rose-500 active:scale-95 text-white border border-rose-400 flex items-center justify-center shrink-0 transition shadow-lg shadow-rose-500/30";
+                els.voiceMicIcon.classList.add("hidden");
+                els.voiceStopIcon.classList.remove("hidden");
+                els.voiceStatus.classList.remove("hidden");
+            } else {
+                els.voiceInputBtn.className = "w-12 sm:w-12 rounded-xl bg-slate-800 hover:bg-slate-700 active:scale-95 text-amber-400 border border-slate-700 hover:border-amber-500/60 flex items-center justify-center shrink-0 transition relative";
+                els.voiceMicIcon.classList.remove("hidden");
+                els.voiceStopIcon.classList.add("hidden");
+                els.voiceStatus.classList.add("hidden");
+            }
+        }
+
+        function stopVoiceInput() {
+            if (!voiceState.isRecording && !voiceState.isStarting) return;
+            voiceState.manualStop = true;
+
+            // 開始準備中（マイク許可待ち等）に押された場合は即キャンセル
+            if (voiceState.isStarting && !voiceState.isRecording) {
+                cleanupVoiceResources();
+                return;
+            }
+
+            if (voiceState.mode === "speech" && voiceState.recognition) {
+                const rec = voiceState.recognition;
+                const savedTranscript = voiceState.latestTranscript;
+                try {
+                    rec.stop();
+                } catch (e) {
+                    cleanupVoiceResources();
+                    return;
+                }
+                // 万が一ブラウザがonendを返さない場合でも600ms後に強制停止
+                voiceState.stopFallbackTimer = setTimeout(() => {
+                    if (!voiceState.stopHandled) {
+                        voiceState.stopHandled = true;
+                        try { rec.abort(); } catch (e) {}
+                        cleanupVoiceResources();
+                        if (savedTranscript) {
+                            handleVoiceTranscriptComplete(savedTranscript);
+                        }
+                    }
+                }, 600);
+            } else if (voiceState.mode === "recorder" && voiceState.mediaRecorder) {
+                const recorder = voiceState.mediaRecorder;
+                // UI表示を即座に処理中へ切り替えて反応の良さを確保
+                if (voiceState.timerIntervalId) {
+                    clearInterval(voiceState.timerIntervalId);
+                    voiceState.timerIntervalId = null;
+                }
+                if (voiceState.levelRafId) {
+                    cancelAnimationFrame(voiceState.levelRafId);
+                    voiceState.levelRafId = null;
+                }
+                els.voiceStatusText.textContent = "録音を終了しています...";
+
+                try {
+                    if (recorder.state !== "inactive") {
+                        recorder.stop();
+                    } else {
+                        cleanupVoiceResources();
+                    }
+                } catch (e) {
+                    cleanupVoiceResources();
+                    return;
+                }
+
+                // 万が一onstopが発火しない端末でも1.2秒後に強制解放
+                voiceState.stopFallbackTimer = setTimeout(() => {
+                    if (!voiceState.stopHandled) {
+                        voiceState.stopHandled = true;
+                        const chunks = [...voiceState.audioChunks];
+                        const mime = recorder.mimeType || "audio/mp4";
+                        cleanupVoiceResources();
+                        if (chunks.length > 0) {
+                            handleRecordedAudioBlob(new Blob(chunks, { type: mime }));
+                        } else {
+                            showToast("録音を停止しました", "info");
+                        }
+                    }
+                }, 1200);
+            } else {
+                cleanupVoiceResources();
+            }
+        }
+
+        function toggleVoiceInput() {
+            if (els.addTermBtn.disabled) return;
+            if (voiceState.isRecording || voiceState.isStarting) {
+                stopVoiceInput();
+                return;
+            }
+
+            // 聞き流し再生中ならマイク干渉を防ぐため一時停止
+            if (playbackState.isPlaying) {
+                stopPlayback(false);
+            }
+
+            // iPhone / iPad / ホーム画面PWA では webkitSpeechRecognition が固まる仕様のため
+            // 最初から確実に動作する「録音 → Gemini直接解析」方式を使う
+            const SpeechRec = window.SpeechRecognition || window.webkitSpeechRecognition;
+            if (SpeechRec && !isIOSOrStandalonePWA()) {
+                startWebSpeechInput(SpeechRec);
+            } else {
+                startMediaRecorderVoiceInput();
+            }
+        }
+
+        function startWebSpeechInput(SpeechRec) {
+            try {
+                const recognition = new SpeechRec();
+                recognition.lang = "ja-JP";
+                recognition.interimResults = true;
+                recognition.continuous = false;
+                recognition.maxAlternatives = 1;
+
+                voiceState.recognition = recognition;
+                voiceState.mode = "speech";
+                voiceState.latestTranscript = "";
+                voiceState.manualStop = false;
+                voiceState.stopHandled = false;
+                voiceState.isRecording = true;
+
+                els.voiceStatusText.textContent = "聞き取り中... AWS用語を話してください（複数もOK）";
+                els.voiceLevelWrap.classList.add("hidden");
+                updateVoiceUI();
+
+                recognition.onresult = (event) => {
+                    let combined = "";
+                    for (let i = 0; i < event.results.length; i++) {
+                        combined += event.results[i][0].transcript;
+                    }
+                    voiceState.latestTranscript = combined.trim();
+                    if (voiceState.latestTranscript) {
+                        els.voiceStatusText.textContent = `認識中: 「${voiceState.latestTranscript}」`;
+                        els.termInput.value = voiceState.latestTranscript;
+                        els.termInput.style.height = "auto";
+                        els.termInput.style.height = Math.min(els.termInput.scrollHeight, 120) + "px";
+                    }
                 };
 
-                els.confirmOk.onclick = () => cleanup(true);
-                els.confirmCancel.onclick = () => cleanup(false);
-            });
+                recognition.onerror = (event) => {
+                    if (voiceState.stopHandled) return;
+                    voiceState.stopHandled = true;
+                    cleanupVoiceResources();
+
+                    if (event.error === "not-allowed" || event.error === "service-not-allowed") {
+                        showToast("マイク許可が必要です。許可できない場合は入力欄タップ→キーボードのマイクでも音声入力できます", "warn");
+                    } else if (event.error === "no-speech") {
+                        showToast("音声が聞き取れませんでした。もう一度タップして話してください", "info");
+                    } else if (event.error !== "aborted") {
+                        startMediaRecorderVoiceInput();
+                    }
+                };
+
+                recognition.onend = () => {
+                    if (voiceState.stopHandled) return;
+                    voiceState.stopHandled = true;
+                    const transcript = voiceState.latestTranscript;
+                    cleanupVoiceResources();
+
+                    if (transcript) {
+                        handleVoiceTranscriptComplete(transcript);
+                    }
+                };
+
+                recognition.start();
+            } catch (e) {
+                cleanupVoiceResources();
+                startMediaRecorderVoiceInput();
+            }
         }
 
-        function escapeHtml(str) {
-            if (!str) return "";
-            return str
-                .replace(/&/g, "&amp;")
-                .replace(/</g, "&lt;")
-                .replace(/>/g, "&gt;")
-                .replace(/"/g, "&quot;")
-                .replace(/'/g, "&#039;");
-        }
+        async function startMediaRecorderVoiceInput() {
+            if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia || typeof MediaRecorder === "undefined") {
+                showToast("この環境ではマイク録音に対応していません。入力欄をタップしてiPhoneキーボードのマイクをご利用ください", "warn");
+                return;
+            }
+            if (!navigator.onLine) {
+                showToast("音声認識にはインターネット接続が必要です", "warn");
+                return;
+            }
 
-        async function fetchWithBackoff(url, options, maxRetries = 4) {
-            let delay = 1000;
-            for (let attempt = 0; attempt <= maxRetries; attempt++) {
+            voiceState.isStarting = true;
+            voiceState.manualStop = false;
+            voiceState.stopHandled = false;
+            els.voiceStatusText.textContent = "マイクを起動しています...";
+            els.voiceLevelWrap.classList.add("hidden");
+            updateVoiceUI();
+
+            try {
+                const stream = await navigator.mediaDevices.getUserMedia({
+                    audio: {
+                        echoCancellation: true,
+                        noiseSuppression: true,
+                        autoGainControl: true
+                    }
+                });
+
+                // 許可ダイアログ中にユーザーが停止を押していた場合
+                if (voiceState.manualStop) {
+                    stream.getTracks().forEach(t => t.stop());
+                    cleanupVoiceResources();
+                    return;
+                }
+
+                const preferredTypes = ["audio/mp4", "audio/webm;codecs=opus", "audio/webm", "audio/aac"];
+                const mimeType = preferredTypes.find(t => {
+                    try {
+                        return MediaRecorder.isTypeSupported && MediaRecorder.isTypeSupported(t);
+                    } catch (e) {
+                        return false;
+                    }
+                }) || "";
+
+                const recorder = mimeType ? new MediaRecorder(stream, { mimeType }) : new MediaRecorder(stream);
+
+                voiceState.stream = stream;
+                voiceState.mediaRecorder = recorder;
+                voiceState.audioChunks = [];
+                voiceState.mode = "recorder";
+                voiceState.isStarting = false;
+                voiceState.isRecording = true;
+                voiceState.recordStartTime = Date.now();
+
+                // リアルタイム音量メーターのセットアップ（マイクが声を拾っているか可視化）
                 try {
-                    const response = await fetch(url, options);
-                    if (response.ok) {
-                        return await response.json();
+                    const AudioCtx = window.AudioContext || window.webkitAudioContext;
+                    if (AudioCtx) {
+                        const audioCtx = new AudioCtx();
+                        if (audioCtx.state === "suspended") {
+                            audioCtx.resume().catch(() => {});
+                        }
+                        const source = audioCtx.createMediaStreamSource(stream);
+                        const analyser = audioCtx.createAnalyser();
+                        analyser.fftSize = 256;
+                        source.connect(analyser);
+                        voiceState.audioCtx = audioCtx;
+                        voiceState.analyser = analyser;
+                        els.voiceLevelWrap.classList.remove("hidden");
+
+                        const dataArray = new Uint8Array(analyser.frequencyBinCount);
+                        const updateMeter = () => {
+                            if (!voiceState.isRecording || !voiceState.analyser) return;
+                            voiceState.analyser.getByteTimeDomainData(dataArray);
+                            let peak = 0;
+                            for (let i = 0; i < dataArray.length; i++) {
+                                const v = Math.abs(dataArray[i] - 128) / 128;
+                                if (v > peak) peak = v;
+                            }
+                            const pct = Math.min(100, Math.max(8, Math.round(peak * 220)));
+                            els.voiceLevelBar.style.width = `${pct}%`;
+                            voiceState.levelRafId = requestAnimationFrame(updateMeter);
+                        };
+                        updateMeter();
                     }
-                    if ((response.status === 429 || response.status >= 500) && attempt < maxRetries) {
-                        await new Promise(r => setTimeout(r, delay));
-                        delay *= 2;
-                        continue;
+                } catch (e) {
+                    // 音量メーターが動かない環境でも録音自体は続行
+                }
+
+                // 録音経過秒数の表示
+                const updateTimerText = () => {
+                    const sec = Math.floor((Date.now() - voiceState.recordStartTime) / 1000);
+                    const mm = String(Math.floor(sec / 60));
+                    const ss = String(sec % 60).padStart(2, "0");
+                    els.voiceStatusText.textContent = `録音中 ${mm}:${ss} — 話し終えたら「完了」をタップ`;
+                };
+                updateTimerText();
+                voiceState.timerIntervalId = setInterval(updateTimerText, 500);
+                updateVoiceUI();
+
+                recorder.ondataavailable = (e) => {
+                    if (e.data && e.data.size > 0) {
+                        voiceState.audioChunks.push(e.data);
                     }
-                    const errText = await response.text().catch(() => "");
-                    throw new Error(`API Error ${response.status}: ${errText}`);
-                } catch (err) {
-                    if (attempt < maxRetries) {
-                        await new Promise(r => setTimeout(r, delay));
-                        delay *= 2;
-                        continue;
+                };
+
+                recorder.onerror = () => {
+                    if (voiceState.stopHandled) return;
+                    voiceState.stopHandled = true;
+                    cleanupVoiceResources();
+                    showToast("録音中にエラーが発生しました。もう一度お試しください", "error");
+                };
+
+                recorder.onstop = async () => {
+                    if (voiceState.stopHandled) return;
+                    voiceState.stopHandled = true;
+                    const durationMs = Date.now() - voiceState.recordStartTime;
+                    const chunks = [...voiceState.audioChunks];
+                    const finalMime = recorder.mimeType || mimeType || "audio/mp4";
+                    cleanupVoiceResources();
+
+                    if (chunks.length === 0 || durationMs < 350) {
+                        showToast("録音が短すぎます。用語を話してから「完了」を押してください", "info");
+                        return;
                     }
-                    throw err;
+                    const blob = new Blob(chunks, { type: finalMime });
+                    await handleRecordedAudioBlob(blob);
+                };
+
+                recorder.start();
+            } catch (err) {
+                cleanupVoiceResources();
+                if (err && (err.name === "NotAllowedError" || err.name === "PermissionDeniedError")) {
+                    showToast("マイクの使用が許可されませんでした。iPhoneの「設定 → Safari → マイク」を確認するか、キーボードのマイクをご利用ください", "warn");
+                } else {
+                    showToast("マイクを起動できませんでした。入力欄タップ→キーボードのマイクでも音声入力できます", "warn");
                 }
             }
         }
@@ -1576,7 +1725,13 @@
                 els.addTermBtn.disabled = false;
                 els.termInput.disabled = false;
                 els.voiceInputBtn.disabled = false;
-                showToast("音声解析に失敗しました", "error");
+                const isKeyErr = !getActiveApiKey() || (e && /400|401|403/.test(String(e.message || "")));
+                showToast(
+                    isKeyErr
+                        ? "音声解析に失敗しました（設定のGemini APIキーを確認してください）"
+                        : "音声解析に失敗しました。通信環境を確認してもう一度お試しください",
+                    "error"
+                );
             }
         }
 
