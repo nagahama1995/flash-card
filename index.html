@@ -521,7 +521,7 @@
             <div class="space-y-2 bg-slate-950/70 p-4 rounded-xl border border-slate-800">
                 <h4 class="text-xs font-bold uppercase tracking-wider text-sky-400">Gemini APIキー（外部利用時のみ・任意）</h4>
                 <p class="text-xs text-slate-400 leading-relaxed">
-                    Geminiのプレビュー画面内で使う場合は空欄のままで動作します。HTMLファイルを自分のサーバー等に置いて使う場合のみ入力してください（端末内にのみ保存）。
+                    Geminiのプレビュー画面内で使う場合は空欄のままで動作します。GitHub Pages等で独立アプリとして使う場合のみ入力してください（端末内にのみ保存）。
                 </p>
                 <input type="password" id="setting-api-key" placeholder="空欄のまま利用可能（外部利用時のみ入力）" class="w-full bg-slate-900 border border-slate-700 rounded-lg px-3 py-2 text-xs text-white outline-none focus:border-sky-500">
             </div>
@@ -578,8 +578,9 @@
     <script>
         /**
          * AWS Listen & Learn - 通勤聞き流し特化型AWS単語帳
-         * - Gemini API (gemini-3-flash-preview) による簡潔解説＋略語フルスペル＋英語語源の自動生成
-         * - Gemini TTS (gemini-2.5-flash-preview-tts) による自然音声読み上げ + IndexedDB永続キャッシュ（オフライン再生対応）
+         * - Gemini API による簡潔解説＋略語フルスペル＋英語語源の自動生成
+         * - iPhone / ホーム画面PWAでも確実に動作する「録音 → 16kHz WAV変換 → Gemini直接音声解析」入力
+         * - Gemini TTS による自然音声読み上げ + IndexedDB永続キャッシュ（オフライン再生対応）
          * - Web Speech API による完全オフライン標準音声読み上げ＆電波断時の自動フォールバック
          * - iPhone最適化（Safe Area、片手コントロールバー、自動ズーム防止、iOS Audioアンロック、Wake Lock、Media Session）
          */
@@ -719,15 +720,573 @@
             manualStop: false,
             stopHandled: false
         };
-// ... existing code ... -->
+
+        // 音声キャッシュ・制御用変数
+        const audioCache = new Map();
+        const persistedAudioKeys = new Set();
+        const prefetchingKeys = new Set();
+        let audioDbPromise = null;
+        let isBatchPrefetching = false;
+        let cancelBatchPrefetch = false;
+        let iosAudioUnlocked = false;
+        let wakeLockSentinel = null;
+
+        // DOM要素参照
+        const els = {
+            networkDot: document.getElementById("network-dot"),
+            networkStatusText: document.getElementById("network-status-text"),
+            totalCountBadge: document.getElementById("total-count-badge"),
+            openSettingsBtn: document.getElementById("open-settings-btn"),
+
             voiceAutoSubmitBtn: document.getElementById("voice-auto-submit-btn"),
+            addTermForm: document.getElementById("add-term-form"),
+            termInput: document.getElementById("term-input"),
+            voiceInputBtn: document.getElementById("voice-input-btn"),
+            voiceMicIcon: document.getElementById("voice-mic-icon"),
+            voiceStopIcon: document.getElementById("voice-stop-icon"),
+            addTermBtn: document.getElementById("add-term-btn"),
             voiceStatus: document.getElementById("voice-status"),
             voiceStatusText: document.getElementById("voice-status-text"),
             voiceLevelWrap: document.getElementById("voice-level-wrap"),
             voiceLevelBar: document.getElementById("voice-level-bar"),
             voiceStopBtn: document.getElementById("voice-stop-btn"),
             genStatus: document.getElementById("generation-status"),
-// ... existing code ... -->
+            genStatusText: document.getElementById("generation-status-text"),
+
+            eqIndicator: document.getElementById("eq-indicator"),
+            playerStateLabel: document.getElementById("player-state-label"),
+            engineToggleBtn: document.getElementById("engine-toggle-btn"),
+            engineBadgeDot: document.getElementById("engine-badge-dot"),
+            engineBadgeText: document.getElementById("engine-badge-text"),
+            npCategory: document.getElementById("np-category"),
+            npTerm: document.getElementById("np-term"),
+            npFullname: document.getElementById("np-fullname"),
+            npEtymologyBox: document.getElementById("np-etymology-box"),
+            npEtymology: document.getElementById("np-etymology"),
+            npKeypoint: document.getElementById("np-keypoint"),
+            npSummary: document.getElementById("np-summary"),
+            speedBtn: document.getElementById("speed-btn"),
+            pauseGapBtn: document.getElementById("pause-gap-btn"),
+            readEtymologyBtn: document.getElementById("read-etymology-btn"),
+            shuffleBtn: document.getElementById("shuffle-btn"),
+            repeatBtn: document.getElementById("repeat-btn"),
+
+            offlineCacheSummary: document.getElementById("offline-cache-summary"),
+            offlineCacheSub: document.getElementById("offline-cache-sub"),
+            offlineProgressWrap: document.getElementById("offline-progress-wrap"),
+            offlineProgressBar: document.getElementById("offline-progress-bar"),
+            prefetchAllBtn: document.getElementById("prefetch-all-btn"),
+
+            searchInput: document.getElementById("search-input"),
+            filterUnmasteredBtn: document.getElementById("filter-unmastered-btn"),
+            categoryTabs: document.getElementById("category-tabs"),
+            playlistInfo: document.getElementById("playlist-info"),
+            termsList: document.getElementById("terms-list"),
+            emptyState: document.getElementById("empty-state"),
+
+            miniTerm: document.getElementById("mini-term"),
+            miniSub: document.getElementById("mini-sub"),
+            miniQueuePos: document.getElementById("mini-queue-pos"),
+            mobileMasterBtn: document.getElementById("mobile-master-btn"),
+            prevBtn: document.getElementById("prev-btn"),
+            playPauseBtn: document.getElementById("play-pause-btn"),
+            iconPlay: document.getElementById("icon-play"),
+            iconPause: document.getElementById("icon-pause"),
+            iconLoading: document.getElementById("icon-loading"),
+            nextBtn: document.getElementById("next-btn"),
+            mobileSpeedBtn: document.getElementById("mobile-speed-btn"),
+            mobileSpeedVal: document.getElementById("mobile-speed-val"),
+            miniMasterBtn: document.getElementById("mini-master-btn"),
+
+            editModal: document.getElementById("edit-modal"),
+            closeEditModal: document.getElementById("close-edit-modal"),
+            editId: document.getElementById("edit-id"),
+            editTerm: document.getElementById("edit-term"),
+            editFullname: document.getElementById("edit-fullname"),
+            editEtymology: document.getElementById("edit-etymology"),
+            editReading: document.getElementById("edit-reading"),
+            editCategory: document.getElementById("edit-category"),
+            editKeypoint: document.getElementById("edit-keypoint"),
+            editSummary: document.getElementById("edit-summary"),
+            aiRegenEditBtn: document.getElementById("ai-regen-edit-btn"),
+            cancelEditBtn: document.getElementById("cancel-edit-btn"),
+            saveEditBtn: document.getElementById("save-edit-btn"),
+
+            settingsModal: document.getElementById("settings-modal"),
+            closeSettingsModal: document.getElementById("close-settings-modal"),
+            closeSettingsBottom: document.getElementById("close-settings-bottom"),
+            settingEngine: document.getElementById("setting-engine"),
+            settingVoice: document.getElementById("setting-voice"),
+            settingTermRepeat: document.getElementById("setting-term-repeat"),
+            settingDetailLevel: document.getElementById("setting-detail-level"),
+            settingReadEtymology: document.getElementById("setting-read-etymology"),
+            settingsCacheCount: document.getElementById("settings-cache-count"),
+            clearAudioCacheBtn: document.getElementById("clear-audio-cache-btn"),
+            settingApiKey: document.getElementById("setting-api-key"),
+            exportJsonBtn: document.getElementById("export-json-btn"),
+            toggleImportBtn: document.getElementById("toggle-import-btn"),
+            importArea: document.getElementById("import-area"),
+            importJsonInput: document.getElementById("import-json-input"),
+            confirmImportBtn: document.getElementById("confirm-import-btn"),
+            resetSampleBtn: document.getElementById("reset-sample-btn"),
+
+            confirmModal: document.getElementById("confirm-modal"),
+            confirmTitle: document.getElementById("confirm-title"),
+            confirmMessage: document.getElementById("confirm-message"),
+            confirmCancel: document.getElementById("confirm-cancel"),
+            confirmOk: document.getElementById("confirm-ok"),
+
+            toastContainer: document.getElementById("toast-container"),
+            audioPlayer: document.getElementById("tts-audio-player")
+        };
+
+        // ==========================================
+        // ユーティリティ & 共通ヘルパー
+        // ==========================================
+
+        function getActiveApiKey() {
+            return (settings.customApiKey || apiKey || "").trim();
+        }
+
+        function escapeHtml(str) {
+            return String(str ?? "")
+                .replace(/&/g, "&amp;")
+                .replace(/</g, "&lt;")
+                .replace(/>/g, "&gt;")
+                .replace(/"/g, "&quot;")
+                .replace(/'/g, "&#39;");
+        }
+
+        function showToast(message, type = "info") {
+            const styles = {
+                info: "bg-slate-800/95 text-slate-100 border-slate-600",
+                success: "bg-emerald-950/95 text-emerald-200 border-emerald-500/50",
+                warn: "bg-amber-950/95 text-amber-200 border-amber-500/50",
+                error: "bg-rose-950/95 text-rose-200 border-rose-500/50"
+            };
+            const el = document.createElement("div");
+            el.className = `pointer-events-auto px-4 py-3 rounded-xl border text-xs sm:text-sm font-medium shadow-xl backdrop-blur-md transition-all duration-300 opacity-0 -translate-y-2 ${styles[type] || styles.info}`;
+            el.textContent = message;
+            els.toastContainer.appendChild(el);
+
+            requestAnimationFrame(() => {
+                el.classList.remove("opacity-0", "-translate-y-2");
+            });
+
+            setTimeout(() => {
+                el.classList.add("opacity-0", "-translate-y-2");
+                setTimeout(() => el.remove(), 300);
+            }, 3400);
+        }
+
+        function showConfirm(title, message, okLabel = "実行") {
+            return new Promise((resolve) => {
+                els.confirmTitle.textContent = title;
+                els.confirmMessage.textContent = message;
+                els.confirmOk.textContent = okLabel;
+                els.confirmModal.classList.remove("hidden");
+                els.confirmModal.classList.add("flex");
+
+                const cleanup = (result) => {
+                    els.confirmModal.classList.add("hidden");
+                    els.confirmModal.classList.remove("flex");
+                    els.confirmOk.removeEventListener("click", onOk);
+                    els.confirmCancel.removeEventListener("click", onCancel);
+                    resolve(result);
+                };
+                const onOk = () => cleanup(true);
+                const onCancel = () => cleanup(false);
+
+                els.confirmOk.addEventListener("click", onOk);
+                els.confirmCancel.addEventListener("click", onCancel);
+            });
+        }
+
+        function updateNetworkUI() {
+            if (navigator.onLine) {
+                els.networkDot.className = "w-1.5 h-1.5 rounded-full bg-emerald-400";
+                els.networkStatusText.textContent = "オンライン・英語語源＆オフライン対応";
+            } else {
+                els.networkDot.className = "w-1.5 h-1.5 rounded-full bg-amber-400";
+                els.networkStatusText.textContent = "オフラインモード（保存済み音声・標準音声で再生）";
+            }
+        }
+
+        function unlockAudioForIOS() {
+            if (iosAudioUnlocked) return;
+            iosAudioUnlocked = true;
+            try {
+                els.audioPlayer.src = SILENT_WAV_DATA_URI;
+                const p = els.audioPlayer.play();
+                if (p && typeof p.then === "function") {
+                    p.then(() => {
+                        els.audioPlayer.pause();
+                    }).catch(() => {});
+                }
+            } catch (e) { /* 無視 */ }
+        }
+
+        async function requestWakeLock() {
+            if (!("wakeLock" in navigator) || wakeLockSentinel) return;
+            try {
+                wakeLockSentinel = await navigator.wakeLock.request("screen");
+                wakeLockSentinel.addEventListener("release", () => {
+                    wakeLockSentinel = null;
+                });
+            } catch (e) { /* 非対応・省電力時は無視 */ }
+        }
+
+        function releaseWakeLock() {
+            if (!wakeLockSentinel) return;
+            try {
+                wakeLockSentinel.release().catch(() => {});
+            } catch (e) { /* 無視 */ }
+            wakeLockSentinel = null;
+        }
+
+        async function fetchWithBackoff(url, options, maxRetries = 3) {
+            let lastError = null;
+            for (let attempt = 0; attempt <= maxRetries; attempt++) {
+                try {
+                    const res = await fetch(url, options);
+                    if (res.ok) {
+                        return await res.json();
+                    }
+                    const errBody = await res.text().catch(() => "");
+                    const err = new Error(`HTTP ${res.status}: ${errBody.slice(0, 200)}`);
+                    err.status = res.status;
+                    lastError = err;
+                    // 400/401/403/404はリトライ不要
+                    if (res.status >= 400 && res.status < 500 && res.status !== 429) {
+                        throw err;
+                    }
+                } catch (err) {
+                    lastError = err;
+                    if (err && err.status && err.status >= 400 && err.status < 500 && err.status !== 429) {
+                        throw err;
+                    }
+                }
+                if (attempt < maxRetries) {
+                    const delay = Math.min(4000, 600 * Math.pow(2, attempt));
+                    await new Promise(r => setTimeout(r, delay));
+                }
+            }
+            throw lastError || new Error("通信エラーが発生しました");
+        }
+
+        /**
+         * Geminiテキスト/音声解析API呼び出し（モデル自動フォールバック付き）
+         */
+        async function callGeminiGenerateContent(payload, maxRetries = 2) {
+            const key = getActiveApiKey();
+            const models = ["gemini-2.5-flash", "gemini-3-flash-preview"];
+            let lastErr = null;
+            for (const model of models) {
+                const url = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(key)}`;
+                try {
+                    return await fetchWithBackoff(url, {
+                        method: "POST",
+                        headers: { "Content-Type": "application/json" },
+                        body: JSON.stringify(payload)
+                    }, maxRetries);
+                } catch (err) {
+                    lastErr = err;
+                    // 401/403はAPIキー問題なので別モデルを試さず終了
+                    if (err && (err.status === 401 || err.status === 403)) {
+                        throw err;
+                    }
+                }
+            }
+            throw lastErr || new Error("Gemini API呼び出しに失敗しました");
+        }
+
+        // ==========================================
+        // IndexedDB オフライン音声キャッシュ
+        // ==========================================
+
+        function openAudioDb() {
+            if (audioDbPromise) return audioDbPromise;
+            audioDbPromise = new Promise((resolve, reject) => {
+                if (!("indexedDB" in window)) {
+                    return reject(new Error("IndexedDB非対応"));
+                }
+                const req = indexedDB.open(AUDIO_DB_NAME, 1);
+                req.onupgradeneeded = () => {
+                    const db = req.result;
+                    if (!db.objectStoreNames.contains(AUDIO_STORE_NAME)) {
+                        db.createObjectStore(AUDIO_STORE_NAME);
+                    }
+                };
+                req.onsuccess = () => resolve(req.result);
+                req.onerror = () => reject(req.error);
+            });
+            return audioDbPromise;
+        }
+
+        async function loadPersistedAudioKeys() {
+            try {
+                const db = await openAudioDb();
+                await new Promise((resolve) => {
+                    const tx = db.transaction(AUDIO_STORE_NAME, "readonly");
+                    const store = tx.objectStore(AUDIO_STORE_NAME);
+                    const req = store.getAllKeys();
+                    req.onsuccess = () => {
+                        persistedAudioKeys.clear();
+                        (req.result || []).forEach(k => persistedAudioKeys.add(String(k)));
+                        resolve();
+                    };
+                    req.onerror = () => resolve();
+                });
+            } catch (e) { /* 無視 */ }
+            updateOfflineCacheUI();
+        }
+
+        async function getCachedAudioBlob(key) {
+            try {
+                const db = await openAudioDb();
+                return await new Promise((resolve) => {
+                    const tx = db.transaction(AUDIO_STORE_NAME, "readonly");
+                    const store = tx.objectStore(AUDIO_STORE_NAME);
+                    const req = store.get(key);
+                    req.onsuccess = () => resolve(req.result || null);
+                    req.onerror = () => resolve(null);
+                });
+            } catch (e) {
+                return null;
+            }
+        }
+
+        async function saveCachedAudioBlob(key, blob) {
+            try {
+                const db = await openAudioDb();
+                await new Promise((resolve) => {
+                    const tx = db.transaction(AUDIO_STORE_NAME, "readwrite");
+                    tx.objectStore(AUDIO_STORE_NAME).put(blob, key);
+                    tx.oncomplete = () => {
+                        persistedAudioKeys.add(key);
+                        resolve();
+                    };
+                    tx.onerror = () => resolve();
+                });
+            } catch (e) { /* 無視 */ }
+            updateOfflineCacheUI();
+        }
+
+        async function clearAllAudioCache() {
+            for (const url of audioCache.values()) {
+                try { URL.revokeObjectURL(url); } catch (e) {}
+            }
+            audioCache.clear();
+            persistedAudioKeys.clear();
+            try {
+                const db = await openAudioDb();
+                await new Promise((resolve) => {
+                    const tx = db.transaction(AUDIO_STORE_NAME, "readwrite");
+                    tx.objectStore(AUDIO_STORE_NAME).clear();
+                    tx.oncomplete = () => resolve();
+                    tx.onerror = () => resolve();
+                });
+            } catch (e) { /* 無視 */ }
+            updateOfflineCacheUI();
+            renderTermsList();
+        }
+
+        // ==========================================
+        // データ永続化
+        // ==========================================
+
+        function loadData() {
+            try {
+                const savedTerms = localStorage.getItem(STORAGE_KEY_TERMS);
+                if (savedTerms) {
+                    const parsed = JSON.parse(savedTerms);
+                    if (Array.isArray(parsed)) {
+                        const defaultById = new Map(DEFAULT_TERMS.map(d => [d.id, d]));
+                        terms = parsed.map(item => {
+                            const def = defaultById.get(item.id);
+                            if (def && (!item.fullName || !item.etymology)) {
+                                return {
+                                    ...item,
+                                    fullName: item.fullName || def.fullName,
+                                    etymology: item.etymology || def.etymology
+                                };
+                            }
+                            return item;
+                        });
+                    }
+                } else {
+                    terms = [...DEFAULT_TERMS];
+                    saveTerms();
+                }
+
+                const savedSettings = localStorage.getItem(STORAGE_KEY_SETTINGS);
+                if (savedSettings) {
+                    settings = { ...settings, ...JSON.parse(savedSettings) };
+                }
+            } catch (e) {
+                console.error("データ読み込みエラー:", e);
+                terms = [...DEFAULT_TERMS];
+            }
+        }
+
+        function saveTerms() {
+            try {
+                localStorage.setItem(STORAGE_KEY_TERMS, JSON.stringify(terms));
+            } catch (e) {
+                showToast("保存に失敗しました（ストレージ容量を確認してください）", "error");
+            }
+        }
+
+        function saveSettings() {
+            try {
+                localStorage.setItem(STORAGE_KEY_SETTINGS, JSON.stringify(settings));
+            } catch (e) {
+                console.error("設定保存エラー:", e);
+            }
+        }
+
+        // ==========================================
+        // フィルタリング＆再生キュー管理
+        // ==========================================
+
+        function getFilteredTerms() {
+            const q = filterState.search.trim().toLowerCase();
+            return terms.filter(item => {
+                if (filterState.unmasteredOnly && item.mastered) return false;
+                if (filterState.category !== "すべて" && item.category !== filterState.category) return false;
+                if (q) {
+                    const haystack = `${item.term} ${item.fullName || ""} ${item.etymology || ""} ${item.keyPoint || ""} ${item.summary || ""} ${item.category || ""}`.toLowerCase();
+                    if (!haystack.includes(q)) return false;
+                }
+                return true;
+            });
+        }
+
+        function buildPlayQueue(startId = null) {
+            const filtered = getFilteredTerms();
+            let ids = filtered.map(t => t.id);
+
+            if (settings.shuffle && ids.length > 1) {
+                for (let i = ids.length - 1; i > 0; i--) {
+                    const j = Math.floor(Math.random() * (i + 1));
+                    [ids[i], ids[j]] = [ids[j], ids[i]];
+                }
+                if (startId && ids.includes(startId)) {
+                    ids = [startId, ...ids.filter(id => id !== startId)];
+                }
+            }
+
+            playbackState.playQueue = ids;
+            if (startId) {
+                const idx = ids.indexOf(startId);
+                playbackState.queueIndex = idx >= 0 ? idx : 0;
+            } else {
+                playbackState.queueIndex = 0;
+            }
+        }
+
+        // ==========================================
+        // Gemini API: AWS用語の自動解説生成＆音声抽出
+        // ==========================================
+
+        async function generateAwsExplanation(rawTerm) {
+            const detailGuides = {
+                short: "50〜80文字程度で超簡潔に、一言で本質が分かる解説にしてください。",
+                medium: "100〜140文字程度で、役割と具体的な使いどころを1つ交えた分かりやすい解説にしてください。",
+                exam: "130〜180文字程度で、AWS認定試験で問われやすい特徴や類似サービスとの違いを簡潔に含めてください。"
+            };
+
+            const systemPrompt = `あなたはAWS（Amazon Web Services）の優秀な講師です。
+ユーザーが通勤中に「耳で聞いて理解する（聞き流し学習）」ための簡潔な解説と、記憶に定着しやすい英語の語源・正式名称を作成してください。
+ルール：
+- 話し言葉に近い自然で明瞭な日本語（「〜するサービスです。」などのです・ます調）。
+- 記号や箇条書き、Markdownは使わず、そのまま音声読み上げして違和感がない文章にすること。
+- 略語（EC2, VPC, RDS, SQS, IAM, CDN, NATなど）の場合は、fullNameに必ず略さない正式英語表記を入れること。
+- エッジロケーションやロードバランサー、スナップショットなど英語由来の用語も含め、etymologyに「英単語ごとの本来の意味や直訳からAWSでの役割がイメージできる補足（60〜100文字程度）」を必ず入れること。
+- ${detailGuides[settings.detailLevel] || detailGuides.medium}`;
+
+            const userPrompt = `次のAWS関連の用語について解説と英語の補足を作成してください: 「${rawTerm}」`;
+
+            const payload = {
+                contents: [{ parts: [{ text: userPrompt }] }],
+                systemInstruction: { parts: [{ text: systemPrompt }] },
+                generationConfig: {
+                    responseMimeType: "application/json",
+                    responseSchema: {
+                        type: "OBJECT",
+                        properties: {
+                            term: {
+                                type: "STRING",
+                                description: "正式または一般的なAWS用語表記（例: Amazon CloudFront、エッジロケーション）"
+                            },
+                            fullName: {
+                                type: "STRING",
+                                description: "略語の略さない正式英語表記、または原語の英語表記（例: Elastic Compute Cloud、Edge Location）"
+                            },
+                            etymology: {
+                                type: "STRING",
+                                description: "英単語の意味・語源から理解を助ける簡潔な補足。音声読み上げしても自然な日本語"
+                            },
+                            reading: {
+                                type: "STRING",
+                                description: "日本語TTSが自然に発音できるカタカナ等の読み方（例: アマゾン クラウドフロント）"
+                            },
+                            category: {
+                                type: "STRING",
+                                description: "カテゴリ（コンピューティング、ストレージ、データベース、ネットワーク、セキュリティ、サーバーレス、コンテナ、運用・監視、アプリ統合、AI・分析、アーキテクチャ、その他のいずれか）"
+                            },
+                            keyPoint: {
+                                type: "STRING",
+                                description: "画面表示用の25文字以内の短いキャッチコピー"
+                            },
+                            summary: {
+                                type: "STRING",
+                                description: "聞き流し用の簡潔な解説文（記号・改行なし）"
+                            }
+                        },
+                        required: ["term", "fullName", "etymology", "reading", "category", "keyPoint", "summary"],
+                        propertyOrdering: ["term", "fullName", "etymology", "reading", "category", "keyPoint", "summary"]
+                    }
+                }
+            };
+
+            const result = await callGeminiGenerateContent(payload, 2);
+            const text = result?.candidates?.[0]?.content?.parts?.[0]?.text;
+            if (!text) {
+                throw new Error("解説の生成結果が空でした");
+            }
+            return JSON.parse(text);
+        }
+
+        async function extractAwsTermsFromVoiceText(spokenText) {
+            const payload = {
+                contents: [{
+                    parts: [{
+                        text: `ユーザーはUdemy等でAWSを学習中に、登録したいAWS用語を音声入力しました。\n音声認識の誤字やカタカナ表記を補正し、含まれているAWS関連の用語（サービス名やIT/クラウド用語）だけを配列で抽出してください。\n発話テキスト: 「${spokenText}」`
+                    }]
+                }],
+                generationConfig: {
+                    responseMimeType: "application/json",
+                    responseSchema: {
+                        type: "OBJECT",
+                        properties: {
+                            terms: {
+                                type: "ARRAY",
+                                items: { type: "STRING" }
+                            }
+                        },
+                        required: ["terms"]
+                    }
+                }
+            };
+
+            const result = await callGeminiGenerateContent(payload, 2);
+            const text = result?.candidates?.[0]?.content?.parts?.[0]?.text;
+            if (!text) return [];
+            const parsed = JSON.parse(text);
+            return Array.isArray(parsed.terms) ? parsed.terms.map(t => String(t).trim()).filter(Boolean) : [];
+        }
+
         /**
          * 録音BlobをGemini APIで最も安定する16kHzモノラルWAVへ変換（失敗時は元データを使用）
          */
@@ -822,13 +1381,7 @@
                 }
             };
 
-            const url = `https://generativelanguage.googleapis.com/v1beta/models/gemini-3-flash-preview:generateContent?key=${getActiveApiKey()}`;
-            const result = await fetchWithBackoff(url, {
-                method: "POST",
-                headers: { "Content-Type": "application/json" },
-                body: JSON.stringify(payload)
-            }, 2);
-
+            const result = await callGeminiGenerateContent(payload, 2);
             const text = result?.candidates?.[0]?.content?.parts?.[0]?.text;
             if (!text) return [];
             const parsed = JSON.parse(text);
@@ -922,7 +1475,6 @@
                     cleanupVoiceResources();
                     return;
                 }
-                // 万が一ブラウザがonendを返さない場合でも600ms後に強制停止
                 voiceState.stopFallbackTimer = setTimeout(() => {
                     if (!voiceState.stopHandled) {
                         voiceState.stopHandled = true;
@@ -935,7 +1487,6 @@
                 }, 600);
             } else if (voiceState.mode === "recorder" && voiceState.mediaRecorder) {
                 const recorder = voiceState.mediaRecorder;
-                // UI表示を即座に処理中へ切り替えて反応の良さを確保
                 if (voiceState.timerIntervalId) {
                     clearInterval(voiceState.timerIntervalId);
                     voiceState.timerIntervalId = null;
@@ -957,7 +1508,6 @@
                     return;
                 }
 
-                // 万が一onstopが発火しない端末でも1.2秒後に強制解放
                 voiceState.stopFallbackTimer = setTimeout(() => {
                     if (!voiceState.stopHandled) {
                         voiceState.stopHandled = true;
@@ -983,13 +1533,10 @@
                 return;
             }
 
-            // 聞き流し再生中ならマイク干渉を防ぐため一時停止
             if (playbackState.isPlaying) {
                 stopPlayback(false);
             }
 
-            // iPhone / iPad / ホーム画面PWA では webkitSpeechRecognition が固まる仕様のため
-            // 最初から確実に動作する「録音 → Gemini直接解析」方式を使う
             const SpeechRec = window.SpeechRecognition || window.webkitSpeechRecognition;
             if (SpeechRec && !isIOSOrStandalonePWA()) {
                 startWebSpeechInput(SpeechRec);
@@ -1089,7 +1636,6 @@
                     }
                 });
 
-                // 許可ダイアログ中にユーザーが停止を押していた場合
                 if (voiceState.manualStop) {
                     stream.getTracks().forEach(t => t.stop());
                     cleanupVoiceResources();
@@ -1115,7 +1661,7 @@
                 voiceState.isRecording = true;
                 voiceState.recordStartTime = Date.now();
 
-                // リアルタイム音量メーターのセットアップ（マイクが声を拾っているか可視化）
+                // リアルタイム音量メーターのセットアップ
                 try {
                     const AudioCtx = window.AudioContext || window.webkitAudioContext;
                     if (AudioCtx) {
@@ -1146,11 +1692,8 @@
                         };
                         updateMeter();
                     }
-                } catch (e) {
-                    // 音量メーターが動かない環境でも録音自体は続行
-                }
+                } catch (e) { /* 音量メーター非対応でも続行 */ }
 
-                // 録音経過秒数の表示
                 const updateTimerText = () => {
                     const sec = Math.floor((Date.now() - voiceState.recordStartTime) / 1000);
                     const mm = String(Math.floor(sec / 60));
@@ -1198,463 +1741,6 @@
                 } else {
                     showToast("マイクを起動できませんでした。入力欄タップ→キーボードのマイクでも音声入力できます", "warn");
                 }
-            }
-        }
-
-        // ==========================================
-        // データ永続化
-        // ==========================================
-
-        function loadData() {
-            try {
-                const savedTerms = localStorage.getItem(STORAGE_KEY_TERMS);
-                if (savedTerms) {
-                    const parsed = JSON.parse(savedTerms);
-                    if (Array.isArray(parsed)) {
-                        const defaultById = new Map(DEFAULT_TERMS.map(d => [d.id, d]));
-                        terms = parsed.map(item => {
-                            const def = defaultById.get(item.id);
-                            if (def && (!item.fullName || !item.etymology)) {
-                                return {
-                                    ...item,
-                                    fullName: item.fullName || def.fullName,
-                                    etymology: item.etymology || def.etymology
-                                };
-                            }
-                            return item;
-                        });
-                    }
-                } else {
-                    terms = [...DEFAULT_TERMS];
-                    saveTerms();
-                }
-
-                const savedSettings = localStorage.getItem(STORAGE_KEY_SETTINGS);
-                if (savedSettings) {
-                    settings = { ...settings, ...JSON.parse(savedSettings) };
-                }
-            } catch (e) {
-                console.error("データ読み込みエラー:", e);
-                terms = [...DEFAULT_TERMS];
-            }
-        }
-
-        function saveTerms() {
-            try {
-                localStorage.setItem(STORAGE_KEY_TERMS, JSON.stringify(terms));
-            } catch (e) {
-                showToast("保存に失敗しました（ストレージ容量を確認してください）", "error");
-            }
-        }
-
-        function saveSettings() {
-            try {
-                localStorage.setItem(STORAGE_KEY_SETTINGS, JSON.stringify(settings));
-            } catch (e) {
-                console.error("設定保存エラー:", e);
-            }
-        }
-
-        // ==========================================
-        // フィルタリング＆再生キュー管理
-        // ==========================================
-
-        function getFilteredTerms() {
-            const q = filterState.search.trim().toLowerCase();
-            return terms.filter(item => {
-                if (filterState.unmasteredOnly && item.mastered) return false;
-                if (filterState.category !== "すべて" && item.category !== filterState.category) return false;
-                if (q) {
-                    const haystack = `${item.term} ${item.fullName || ""} ${item.etymology || ""} ${item.keyPoint || ""} ${item.summary || ""} ${item.category || ""}`.toLowerCase();
-                    if (!haystack.includes(q)) return false;
-                }
-                return true;
-            });
-        }
-
-        function buildPlayQueue(startId = null) {
-            const filtered = getFilteredTerms();
-            let ids = filtered.map(t => t.id);
-
-            if (settings.shuffle && ids.length > 1) {
-                // Fisher-Yatesシャッフル
-                for (let i = ids.length - 1; i > 0; i--) {
-                    const j = Math.floor(Math.random() * (i + 1));
-                    [ids[i], ids[j]] = [ids[j], ids[i]];
-                }
-                // 指定開始IDがある場合は先頭に配置
-                if (startId && ids.includes(startId)) {
-                    ids = [startId, ...ids.filter(id => id !== startId)];
-                }
-            }
-
-            playbackState.playQueue = ids;
-            if (startId) {
-                const idx = ids.indexOf(startId);
-                playbackState.queueIndex = idx >= 0 ? idx : 0;
-            } else {
-                playbackState.queueIndex = 0;
-            }
-        }
-
-        // ==========================================
-        // Gemini API: AWS用語の自動解説生成
-        // ==========================================
-
-        async function generateAwsExplanation(rawTerm) {
-            const detailGuides = {
-                short: "50〜80文字程度で超簡潔に、一言で本質が分かる解説にしてください。",
-                medium: "100〜140文字程度で、役割と具体的な使いどころを1つ交えた分かりやすい解説にしてください。",
-                exam: "130〜180文字程度で、AWS認定試験で問われやすい特徴や類似サービスとの違いを簡潔に含めてください。"
-            };
-
-            const systemPrompt = `あなたはAWS（Amazon Web Services）の優秀な講師です。
-ユーザーが通勤中に「耳で聞いて理解する（聞き流し学習）」ための簡潔な解説と、記憶に定着しやすい英語の語源・正式名称を作成してください。
-ルール：
-- 話し言葉に近い自然で明瞭な日本語（「〜するサービスです。」などのです・ます調）。
-- 記号や箇条書き、Markdownは使わず、そのまま音声読み上げして違和感がない文章にすること。
-- 略語（EC2, VPC, RDS, SQS, IAM, CDN, NATなど）の場合は、fullNameに必ず略さない正式英語表記を入れること。
-- エッジロケーションやロードバランサー、スナップショットなど英語由来の用語も含め、etymologyに「英単語ごとの本来の意味や直訳からAWSでの役割がイメージできる補足（60〜100文字程度）」を必ず入れること。
-- ${detailGuides[settings.detailLevel] || detailGuides.medium}`;
-
-            const userPrompt = `次のAWS関連の用語について解説と英語の補足を作成してください: 「${rawTerm}」`;
-
-            const payload = {
-                contents: [{ parts: [{ text: userPrompt }] }],
-                systemInstruction: { parts: [{ text: systemPrompt }] },
-                generationConfig: {
-                    responseMimeType: "application/json",
-                    responseSchema: {
-                        type: "OBJECT",
-                        properties: {
-                            term: {
-                                type: "STRING",
-                                description: "正式または一般的なAWS用語表記（例: Amazon CloudFront、エッジロケーション）"
-                            },
-                            fullName: {
-                                type: "STRING",
-                                description: "略語の略さない正式英語表記、または原語の英語表記（例: Elastic Compute Cloud、Edge Location）"
-                            },
-                            etymology: {
-                                type: "STRING",
-                                description: "英単語の意味・語源から理解を助ける簡潔な補足。音声読み上げしても自然な日本語"
-                            },
-                            reading: {
-                                type: "STRING",
-                                description: "日本語TTSが自然に発音できるカタカナ等の読み方（例: アマゾン クラウドフロント）"
-                            },
-                            category: {
-                                type: "STRING",
-                                description: "カテゴリ（コンピューティング、ストレージ、データベース、ネットワーク、セキュリティ、サーバーレス、コンテナ、運用・監視、アプリ統合、AI・分析、アーキテクチャ、その他のいずれか）"
-                            },
-                            keyPoint: {
-                                type: "STRING",
-                                description: "画面表示用の25文字以内の短いキャッチコピー"
-                            },
-                            summary: {
-                                type: "STRING",
-                                description: "聞き流し用の簡潔な解説文（記号・改行なし）"
-                            }
-                        },
-                        required: ["term", "fullName", "etymology", "reading", "category", "keyPoint", "summary"],
-                        propertyOrdering: ["term", "fullName", "etymology", "reading", "category", "keyPoint", "summary"]
-                    }
-                }
-            };
-
-            const url = `https://generativelanguage.googleapis.com/v1beta/models/gemini-3-flash-preview:generateContent?key=${getActiveApiKey()}`;
-            const result = await fetchWithBackoff(url, {
-                method: "POST",
-                headers: { "Content-Type": "application/json" },
-                body: JSON.stringify(payload)
-            });
-
-            const text = result?.candidates?.[0]?.content?.parts?.[0]?.text;
-            if (!text) {
-                throw new Error("解説の生成結果が空でした");
-            }
-            return JSON.parse(text);
-        }
-
-        /**
-         * 音声入力された自然な日本語テキストからAWS用語リストを正確に抽出・補正
-         * （例: 「クラウドフロントとルート53とアイアム」 -> ["Amazon CloudFront", "Amazon Route 53", "AWS IAM"]）
-         */
-        async function extractAwsTermsFromVoiceText(spokenText) {
-            const payload = {
-                contents: [{
-                    parts: [{
-                        text: `ユーザーはUdemy等でAWSを学習中に、登録したいAWS用語を音声入力しました。\n音声認識の誤字やカタカナ表記を補正し、含まれているAWS関連の用語（サービス名やIT/クラウド用語）だけを配列で抽出してください。\n発話テキスト: 「${spokenText}」`
-                    }]
-                }],
-                generationConfig: {
-                    responseMimeType: "application/json",
-                    responseSchema: {
-                        type: "OBJECT",
-                        properties: {
-                            terms: {
-                                type: "ARRAY",
-                                items: { type: "STRING" },
-                                description: "抽出・補正されたAWS用語の配列"
-                            }
-                        },
-                        required: ["terms"]
-                    }
-                }
-            };
-
-            const url = `https://generativelanguage.googleapis.com/v1beta/models/gemini-3-flash-preview:generateContent?key=${getActiveApiKey()}`;
-            const result = await fetchWithBackoff(url, {
-                method: "POST",
-                headers: { "Content-Type": "application/json" },
-                body: JSON.stringify(payload)
-            }, 2);
-
-            const text = result?.candidates?.[0]?.content?.parts?.[0]?.text;
-            if (!text) return [];
-            const parsed = JSON.parse(text);
-            return Array.isArray(parsed.terms) ? parsed.terms.map(t => String(t).trim()).filter(Boolean) : [];
-        }
-
-        /**
-         * Web Speech API非対応環境用：録音Blobを直接Geminiに送ってAWS用語を抽出
-         */
-        async function extractAwsTermsFromAudioBlob(blob) {
-            const base64Data = await new Promise((resolve, reject) => {
-                const reader = new FileReader();
-                reader.onloadend = () => {
-                    const dataUrl = reader.result || "";
-                    const base64 = String(dataUrl).split(",")[1] || "";
-                    resolve(base64);
-                };
-                reader.onerror = reject;
-                reader.readAsDataURL(blob);
-            });
-
-            const mimeType = (blob.type && blob.type.split(";")[0]) || "audio/webm";
-            const payload = {
-                contents: [{
-                    role: "user",
-                    parts: [
-                        {
-                            text: "この音声はAWS学習者が登録したいAWS用語を話したものです。音声を聞き取り、含まれているAWS関連の用語（サービス名やクラウド用語）を正確な表記に整えて配列で返してください。用語が聞き取れない場合は空配列を返してください。"
-                        },
-                        {
-                            inlineData: {
-                                mimeType,
-                                data: base64Data
-                            }
-                        }
-                    ]
-                }],
-                generationConfig: {
-                    responseMimeType: "application/json",
-                    responseSchema: {
-                        type: "OBJECT",
-                        properties: {
-                            terms: {
-                                type: "ARRAY",
-                                items: { type: "STRING" }
-                            }
-                        },
-                        required: ["terms"]
-                    }
-                }
-            };
-
-            const url = `https://generativelanguage.googleapis.com/v1beta/models/gemini-3-flash-preview:generateContent?key=${getActiveApiKey()}`;
-            const result = await fetchWithBackoff(url, {
-                method: "POST",
-                headers: { "Content-Type": "application/json" },
-                body: JSON.stringify(payload)
-            }, 2);
-
-            const text = result?.candidates?.[0]?.content?.parts?.[0]?.text;
-            if (!text) return [];
-            const parsed = JSON.parse(text);
-            return Array.isArray(parsed.terms) ? parsed.terms.map(t => String(t).trim()).filter(Boolean) : [];
-        }
-
-        // ==========================================
-        // 音声入力コントロール（Web Speech API + 録音フォールバック）
-        // ==========================================
-
-        function updateVoiceUI() {
-            if (settings.autoSubmitVoice) {
-                els.voiceAutoSubmitBtn.textContent = "話したら自動保存: ON";
-                els.voiceAutoSubmitBtn.className = "text-[11px] font-medium px-2.5 py-1 rounded-full border transition bg-amber-500/15 text-amber-300 border-amber-500/40";
-            } else {
-                els.voiceAutoSubmitBtn.textContent = "話したら自動保存: OFF";
-                els.voiceAutoSubmitBtn.className = "text-[11px] font-medium px-2.5 py-1 rounded-full border transition bg-slate-800 text-slate-400 border-slate-700";
-            }
-
-            if (voiceState.isRecording) {
-                els.voiceInputBtn.className = "w-12 sm:w-12 rounded-xl bg-rose-600 hover:bg-rose-500 active:scale-95 text-white border border-rose-400 flex items-center justify-center shrink-0 transition shadow-lg shadow-rose-500/30";
-                els.voiceMicIcon.classList.add("hidden");
-                els.voiceStopIcon.classList.remove("hidden");
-                els.voiceStatus.classList.remove("hidden");
-            } else {
-                els.voiceInputBtn.className = "w-12 sm:w-12 rounded-xl bg-slate-800 hover:bg-slate-700 active:scale-95 text-amber-400 border border-slate-700 hover:border-amber-500/60 flex items-center justify-center shrink-0 transition relative";
-                els.voiceMicIcon.classList.remove("hidden");
-                els.voiceStopIcon.classList.add("hidden");
-                els.voiceStatus.classList.add("hidden");
-            }
-        }
-
-        function stopVoiceInput() {
-            if (!voiceState.isRecording) return;
-            voiceState.manualStop = true;
-
-            if (voiceState.mode === "speech" && voiceState.recognition) {
-                try {
-                    voiceState.recognition.stop();
-                } catch (e) { /* 無視 */ }
-            } else if (voiceState.mode === "recorder" && voiceState.mediaRecorder) {
-                try {
-                    if (voiceState.mediaRecorder.state !== "inactive") {
-                        voiceState.mediaRecorder.stop();
-                    }
-                } catch (e) { /* 無視 */ }
-            } else {
-                voiceState.isRecording = false;
-                updateVoiceUI();
-            }
-        }
-
-        function toggleVoiceInput() {
-            if (els.addTermBtn.disabled) return;
-            if (voiceState.isRecording) {
-                stopVoiceInput();
-                return;
-            }
-
-            // 聞き流し再生中ならマイク干渉を防ぐため一時停止
-            if (playbackState.isPlaying) {
-                stopPlayback(false);
-            }
-
-            const SpeechRec = window.SpeechRecognition || window.webkitSpeechRecognition;
-            if (SpeechRec) {
-                startWebSpeechInput(SpeechRec);
-            } else {
-                startMediaRecorderVoiceInput();
-            }
-        }
-
-        function startWebSpeechInput(SpeechRec) {
-            try {
-                const recognition = new SpeechRec();
-                recognition.lang = "ja-JP";
-                recognition.interimResults = true;
-                recognition.continuous = false;
-                recognition.maxAlternatives = 1;
-
-                voiceState.recognition = recognition;
-                voiceState.mode = "speech";
-                voiceState.latestTranscript = "";
-                voiceState.manualStop = false;
-                voiceState.isRecording = true;
-
-                els.voiceStatusText.textContent = "聞き取り中... AWS用語を話してください（複数もOK）";
-                updateVoiceUI();
-
-                recognition.onresult = (event) => {
-                    let combined = "";
-                    for (let i = 0; i < event.results.length; i++) {
-                        combined += event.results[i][0].transcript;
-                    }
-                    voiceState.latestTranscript = combined.trim();
-                    if (voiceState.latestTranscript) {
-                        els.voiceStatusText.textContent = `認識中: 「${voiceState.latestTranscript}」`;
-                        els.termInput.value = voiceState.latestTranscript;
-                        els.termInput.style.height = "auto";
-                        els.termInput.style.height = Math.min(els.termInput.scrollHeight, 120) + "px";
-                    }
-                };
-
-                recognition.onerror = (event) => {
-                    voiceState.isRecording = false;
-                    voiceState.recognition = null;
-                    updateVoiceUI();
-
-                    if (event.error === "not-allowed" || event.error === "service-not-allowed") {
-                        showToast("マイク許可が必要です。許可できない場合は入力欄タップ→iPhoneキーボードのマイクでも音声入力できます", "warn");
-                    } else if (event.error === "no-speech") {
-                        showToast("音声が聞き取れませんでした。もう一度タップして話してください", "info");
-                    } else if (event.error !== "aborted") {
-                        // Web Speech APIが不安定な環境では録音方式を試行
-                        startMediaRecorderVoiceInput();
-                    }
-                };
-
-                recognition.onend = () => {
-                    const transcript = voiceState.latestTranscript;
-                    voiceState.isRecording = false;
-                    voiceState.recognition = null;
-                    updateVoiceUI();
-
-                    if (transcript) {
-                        handleVoiceTranscriptComplete(transcript);
-                    }
-                };
-
-                recognition.start();
-            } catch (e) {
-                voiceState.isRecording = false;
-                updateVoiceUI();
-                startMediaRecorderVoiceInput();
-            }
-        }
-
-        async function startMediaRecorderVoiceInput() {
-            if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia || typeof MediaRecorder === "undefined") {
-                showToast("この環境ではマイク機能が使えません。入力欄をタップしてiPhoneキーボードのマイクをご利用ください", "warn");
-                return;
-            }
-            if (!navigator.onLine) {
-                showToast("音声認識にはインターネット接続が必要です", "warn");
-                return;
-            }
-
-            try {
-                const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
-                const preferredTypes = ["audio/mp4", "audio/webm;codecs=opus", "audio/webm"];
-                const mimeType = preferredTypes.find(t => MediaRecorder.isTypeSupported && MediaRecorder.isTypeSupported(t)) || "";
-                const recorder = mimeType ? new MediaRecorder(stream, { mimeType }) : new MediaRecorder(stream);
-
-                voiceState.stream = stream;
-                voiceState.mediaRecorder = recorder;
-                voiceState.audioChunks = [];
-                voiceState.mode = "recorder";
-                voiceState.isRecording = true;
-
-                els.voiceStatusText.textContent = "録音中... 話し終えたら「完了」をタップ";
-                updateVoiceUI();
-
-                recorder.ondataavailable = (e) => {
-                    if (e.data && e.data.size > 0) {
-                        voiceState.audioChunks.push(e.data);
-                    }
-                };
-
-                recorder.onstop = async () => {
-                    voiceState.isRecording = false;
-                    if (voiceState.stream) {
-                        voiceState.stream.getTracks().forEach(t => t.stop());
-                        voiceState.stream = null;
-                    }
-                    updateVoiceUI();
-
-                    if (voiceState.audioChunks.length === 0) return;
-                    const blob = new Blob(voiceState.audioChunks, { type: recorder.mimeType || "audio/webm" });
-                    await handleRecordedAudioBlob(blob);
-                };
-
-                recorder.start();
-            } catch (err) {
-                voiceState.isRecording = false;
-                updateVoiceUI();
-                showToast("マイクの使用が許可されませんでした。入力欄タップ→キーボードのマイクも利用できます", "warn");
             }
         }
 
@@ -1852,7 +1938,7 @@
                 model: "gemini-2.5-flash-preview-tts"
             };
 
-            const url = `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash-preview-tts:generateContent?key=${getActiveApiKey()}`;
+            const url = `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash-preview-tts:generateContent?key=${encodeURIComponent(getActiveApiKey())}`;
             const result = await fetchWithBackoff(url, {
                 method: "POST",
                 headers: { "Content-Type": "application/json" },
@@ -1879,9 +1965,6 @@
             return objectUrl;
         }
 
-        /**
-         * 次の用語のAI音声をバックグラウンドで先読み
-         */
         function prefetchNextAudio() {
             if (settings.engine !== "gemini" || !navigator.onLine) return;
             if (playbackState.playQueue.length <= 1) return;
@@ -2484,7 +2567,7 @@
 
         async function handleAddTerms(e) {
             e.preventDefault();
-            if (voiceState.isRecording) {
+            if (voiceState.isRecording || voiceState.isStarting) {
                 stopVoiceInput();
             }
 
@@ -2541,7 +2624,13 @@
                     successCount++;
                 } catch (err) {
                     console.error(`生成エラー (${word}):`, err);
-                    showToast(`「${word}」の解説生成に失敗しました`, "error");
+                    const isKeyErr = !getActiveApiKey() || (err && /400|401|403/.test(String(err.message || "")));
+                    showToast(
+                        isKeyErr
+                            ? `「${word}」の作成に失敗（設定のGemini APIキーを確認してください）`
+                            : `「${word}」の解説生成に失敗しました`,
+                        "error"
+                    );
                 }
             }
 
